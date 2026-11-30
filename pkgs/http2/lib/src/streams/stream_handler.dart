@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:math';
 
 import '../../transport.dart';
+import '../async_utils/async_utils.dart';
 import '../connection.dart';
 import '../error_handler.dart';
 import '../flowcontrol/connection_queues.dart';
@@ -132,6 +133,19 @@ class Http2StreamImpl extends TransportStream
 class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
   static const int MAX_STREAM_ID = (1 << 31) - 1;
 
+  /// How many of the streams it opened the peer may reset at once.
+  ///
+  /// A reset stream no longer counts toward the concurrent stream limit (RFC
+  /// 9113 section 5.1.2), so without a limit on resets a peer could make this
+  /// endpoint set up streams, and the application start handling them, as
+  /// fast as it can send HEADERS and RST_STREAM frames (the "Rapid Reset",
+  /// CVE-2023-44487).
+  static const maxPeerStreamResetBurst = 1000;
+
+  /// How many of the streams it opened the peer may reset per second, once it
+  /// has used up [maxPeerStreamResetBurst].
+  static const peerStreamResetsPerSecond = 33;
+
   final FrameWriter _frameWriter;
   final ConnectionMessageQueueIn incomingQueue;
   final ConnectionMessageQueueOut outgoingQueue;
@@ -146,6 +160,13 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
   final void Function(String)? _onPeerStreamLimitAbuse;
   final bool _allowPeerPushes;
   int _consecutivePeerStreamLimitViolations = 0;
+
+  /// Limits how fast the peer may reset the streams it opened, see
+  /// [maxPeerStreamResetBurst].
+  final _peerStreamResets = TokenBucket(
+    maxPeerStreamResetBurst,
+    peerStreamResetsPerSecond,
+  );
 
   final Map<int, Http2StreamImpl> _openStreams = {};
   int nextStreamId;
@@ -357,7 +378,7 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
   }
 
   void _rejectPeerStreamLimitViolation(int streamId) {
-    _frameWriter.writeRstStreamFrame(streamId, ErrorCode.REFUSED_STREAM);
+    _frameWriter.writeRstStreamReply(streamId, ErrorCode.REFUSED_STREAM);
     // Enforce local admission immediately, but do not treat the peer as abusive
     // until it has acknowledged the advertised limit and can be expected to
     // obey it.
@@ -376,14 +397,17 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
 
   void _rejectOversizedNewRemoteStream(HeadersFrame frame) {
     _registerNewRemoteStreamId(frame.header.streamId);
-    _frameWriter.writeRstStreamFrame(
+    _chargePeerStreamReset(frame.header.streamId);
+    _frameWriter.writeRstStreamReply(
       frame.header.streamId,
       ErrorCode.ENHANCE_YOUR_CALM,
     );
   }
 
   void _rejectOversizedHeaders(Http2StreamImpl stream, HeadersFrame frame) {
-    _frameWriter.writeRstStreamFrame(stream.id, ErrorCode.ENHANCE_YOUR_CALM);
+    _chargePeerStreamReset(stream.id);
+    _frameWriter.writeRstStreamReply(stream.id, ErrorCode.ENHANCE_YOUR_CALM);
+    stream._handleTerminated(ErrorCode.ENHANCE_YOUR_CALM);
     _closeStreamAbnormally(
       stream,
       StreamException(
@@ -633,23 +657,63 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
     try {
       _processStreamFrameInternal(connectionState, frame);
     } on StreamClosedException catch (exception) {
-      _frameWriter.writeRstStreamFrame(
+      _resetStreamForPeerError(
         exception.streamId,
         ErrorCode.STREAM_CLOSED,
+        exception,
       );
-      _closeStreamIdAbnormally(exception.streamId, exception);
     } on StreamRefusedException catch (exception) {
-      _frameWriter.writeRstStreamFrame(
+      _resetStreamForPeerError(
         exception.streamId,
         ErrorCode.REFUSED_STREAM,
+        exception,
       );
-      _closeStreamIdAbnormally(exception.streamId, exception);
+    } on StreamProtocolException catch (exception) {
+      _resetStreamForPeerError(
+        exception.streamId,
+        ErrorCode.PROTOCOL_ERROR,
+        exception,
+      );
+    } on StreamFlowControlException catch (exception) {
+      _resetStreamForPeerError(
+        exception.streamId,
+        ErrorCode.FLOW_CONTROL_ERROR,
+        exception,
+      );
     } on StreamException catch (exception) {
-      _frameWriter.writeRstStreamFrame(
+      _resetStreamForPeerError(
         exception.streamId,
         ErrorCode.INTERNAL_ERROR,
+        exception,
       );
-      _closeStreamIdAbnormally(exception.streamId, exception);
+    }
+  }
+
+  void _resetStreamForPeerError(
+    int streamId,
+    int errorCode,
+    Exception exception,
+  ) {
+    final stream = _openStreams[streamId];
+    if (stream != null) {
+      _chargePeerStreamReset(streamId);
+    }
+    _frameWriter.writeRstStreamReply(streamId, errorCode);
+    if (stream != null) {
+      stream._handleTerminated(errorCode);
+      _closeStreamAbnormally(stream, exception, propagateException: true);
+    }
+  }
+
+  void _chargePeerStreamReset(int streamId) {
+    if (_isPeerInitiatedStream(streamId) && !_peerStreamResets.tryTake()) {
+      // RFC 9113 section 10.5: "An endpoint MAY treat activity that is
+      // suspicious as a connection error (Section 5.4.1) of type
+      // ENHANCE_YOUR_CALM."
+      throw EnhanceYourCalmException(
+        'The peer reset more than $maxPeerStreamResetBurst of the streams it '
+        'opened at once, or more than $peerStreamResetsPerSecond per second.',
+      );
     }
   }
 
@@ -729,16 +793,20 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
           }
         } else if (frame is WindowUpdateFrame) {
           if (frameBelongsToIdleStream()) {
-            // We treat this as a protocol error even though not enforced
-            // or specified by the HTTP/2 spec.
+            // RFC 9113 section 5.1: receiving any frame other than HEADERS or
+            // PRIORITY on an idle stream is a connection error of type
+            // PROTOCOL_ERROR.
             throw ProtocolException(
               'Got a WINDOW_UPDATE_FRAME for an "idle" stream id.',
             );
-          } else {
-            // We must be able to receive window update frames for streams that
-            // have been already closed. The specification does not mention
-            // what happens if the streamId is belonging to an "idle" / unused
-            // stream.
+          } else if (frame.windowSizeIncrement == 0) {
+            // RFC 9113 section 6.9: a WINDOW_UPDATE frame with a flow-control
+            // window increment of 0 on a stream is a stream error of type
+            // PROTOCOL_ERROR.
+            throw StreamProtocolException(
+              frame.header.streamId,
+              'Window update increment must not be zero.',
+            );
           }
         } else if (frame is RstStreamFrame) {
           if (frameBelongsToIdleStream()) {
@@ -875,7 +943,8 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
 
     if (frame.headerListSizeExceeded) {
       _registerNewRemoteStreamId(frame.promisedStreamId);
-      _frameWriter.writeRstStreamFrame(
+      _chargePeerStreamReset(frame.promisedStreamId);
+      _frameWriter.writeRstStreamReply(
         frame.promisedStreamId,
         ErrorCode.ENHANCE_YOUR_CALM,
       );
@@ -884,16 +953,26 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
 
     var pushedStream = newRemoteStream(frame.promisedStreamId);
     if (pushedStream == null) return;
+    pushedStream.outgoingQueue
+      ..startClosing()
+      ..onCheckForClose();
     _changeState(pushedStream, StreamState.ReservedRemote);
 
     incomingQueue.processPushPromiseFrame(frame, pushedStream);
   }
 
   void _handleWindowUpdate(Http2StreamImpl stream, WindowUpdateFrame frame) {
-    stream.windowHandler.processWindowUpdate(frame);
+    try {
+      stream.windowHandler.processWindowUpdate(frame);
+    } on ProtocolException catch (e) {
+      throw StreamProtocolException(stream.id, '$e');
+    } on FlowControlException catch (e) {
+      throw StreamFlowControlException(stream.id, '$e');
+    }
   }
 
   void _handleRstFrame(Http2StreamImpl stream, RstStreamFrame frame) {
+    _chargePeerStreamReset(stream.id);
     stream._handleTerminated(frame.errorCode);
     if (frame.errorCode == ErrorCode.NO_ERROR &&
         (stream.state == StreamState.HalfClosedRemote ||
@@ -1115,10 +1194,9 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
           (from != StreamState.Terminated && to == StreamState.Terminated),
     );
 
-    // Locally initiated streams remain counted until buffered output is done.
-    // Peer-initiated streams follow the RFC active-state definition and stop
-    // counting when they enter Closed.
-    int updateActiveCount(int count, {required bool countClosedAsActive}) {
+    // Streams remain counted in Closed until buffered queues finish and
+    // _cleanupClosedStream transitions them to Terminated.
+    int updateActiveCount(int count) {
       switch (from) {
         case StreamState.ReservedLocal:
         case StreamState.ReservedRemote:
@@ -1132,13 +1210,8 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
         case StreamState.Open:
         case StreamState.HalfClosedLocal:
         case StreamState.HalfClosedRemote:
-          if (to == StreamState.Terminated ||
-              (!countClosedAsActive && to == StreamState.Closed)) {
-            return count - 1;
-          }
-          break;
         case StreamState.Closed:
-          if (countClosedAsActive && to == StreamState.Terminated) {
+          if (to == StreamState.Terminated) {
             return count - 1;
           }
           break;
@@ -1150,10 +1223,7 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
     }
 
     if (_didInitiateStream(stream)) {
-      _numberOfActiveStreams = updateActiveCount(
-        _numberOfActiveStreams,
-        countClosedAsActive: true,
-      );
+      _numberOfActiveStreams = updateActiveCount(_numberOfActiveStreams);
     } else {
       if (from == StreamState.Idle && to == StreamState.ReservedRemote) {
         _numberOfReservedPeerStreams++;
@@ -1164,7 +1234,6 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
       }
       _numberOfActivePeerStreams = updateActiveCount(
         _numberOfActivePeerStreams,
-        countClosedAsActive: false,
       );
     }
     stream.state = to;

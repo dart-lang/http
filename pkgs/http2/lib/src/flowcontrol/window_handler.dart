@@ -29,6 +29,11 @@ abstract class AbstractOutgoingWindowHandler {
   /// Process a window update frame received from the remote end.
   void processWindowUpdate(WindowUpdateFrame frame) {
     var increment = frame.windowSizeIncrement;
+    if (increment == 0) {
+      throw ProtocolException(
+        'Window update received from remote peer has a zero increment.',
+      );
+    }
     if ((_peerWindow.size + increment) > Window.MAX_WINDOW_SIZE) {
       throw FlowControlException(
         'Window update received from remote peer would make flow control '
@@ -169,7 +174,9 @@ class IncomingWindowHandler {
     //
     if (_localWindow.size < 0) {
       throw FlowControlException(
-        'Connection level flow control window became negative.',
+        _streamId == 0
+            ? 'Connection level flow control window became negative.'
+            : 'Stream $_streamId flow control window became negative.',
       );
     }
   }

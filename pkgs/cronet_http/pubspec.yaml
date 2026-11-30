@@ -1,24 +1,24 @@
 name: cronet_http
-version: 1.10.1
+version: 1.10.3-wip
 description: >-
   An Android Flutter plugin that provides access to the Cronet HTTP client.
 repository: https://github.com/dart-lang/http/tree/master/pkgs/cronet_http
 
 environment:
-  sdk: ^3.4.0
-  flutter: '>=3.22.0'
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
 
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.5.0
   http_profile: ^0.1.0
-  jni: ^1.1.0
-  jni_flutter: ^1.0.0
+  jni: ^1.2.1
+  jni_flutter: ^1.1.0
 
 dev_dependencies:
   dart_flutter_team_lints: ^3.0.0
-  jnigen: ^1.0.1
+  jnigen: 1.1.0  # Pinned to prevent CI failure on `jnigen` releases.
   xml: ^6.1.0
   yaml_edit: ^2.0.3
 
