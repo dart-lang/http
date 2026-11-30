@@ -281,8 +281,11 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2, containsPair('hello', ['world']));
           // Cookies may or may not be preserved.
           expect(headers2, isNot(contains('authorization')));
-          // TODO: enable this test when `package:http` requires Dart >=3.13
-          // expect(headers2, isNot(contains('proxy-authorization')));
+          expect(
+              skip: 'enable this test when `package:http` requires Dart >=3.13',
+              headers2,
+              isNot(contains('proxy-authorization'))
+          );
         });
 
         test(
