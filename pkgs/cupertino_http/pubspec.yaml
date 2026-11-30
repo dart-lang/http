@@ -13,6 +13,9 @@ platforms:
   ios:
   macos:
 
+false_secrets:
+  - /test/test_certificates.dart
+
 environment:
   sdk: ^3.10.0  # If changed, update test matrix.
 
