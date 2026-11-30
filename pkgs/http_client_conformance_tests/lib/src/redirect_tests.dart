@@ -284,8 +284,7 @@ void testRedirect(Client Function() clientFactory,
           expect(
               skip: 'enable this test when `package:http` requires Dart >=3.13',
               headers2,
-              isNot(contains('proxy-authorization'))
-          );
+              isNot(contains('proxy-authorization')));
         });
 
         test(
