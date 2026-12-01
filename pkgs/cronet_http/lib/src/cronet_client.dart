@@ -607,8 +607,8 @@ final class _RequestState {
   String method;
 
   /// Headers for the next request, updated as redirects change the method or
-  /// cross origins and cleared once redirects can no longer occur.
-  Map<String, String>? redirectHeaders;
+  /// cross origins.
+  Map<String, String> redirectHeaders;
 
   /// Direct buffer backing the request body. Retained until redirects can no
   /// longer occur so redirect requests can reuse it via
@@ -633,14 +633,9 @@ final class _RequestState {
     _redirectBody = null;
   }
 
-  void clearRedirectData() {
-    redirectHeaders = null;
-    releaseBody();
-  }
-
   void markDone() {
     _done = true;
-    clearRedirectData();
+    releaseBody();
   }
 }
 
@@ -679,7 +674,7 @@ jb.UrlRequest _buildUrlRequest(String url, _RequestState state) =>
       builder.setHttpMethod(jMethod)?.release();
 
       final body = state.redirectBody;
-      var requestHeaders = state.redirectHeaders!;
+      var requestHeaders = state.redirectHeaders;
       if (body != null &&
           !requestHeaders.keys.any((h) => h.toLowerCase() == 'content-type')) {
         // Cronet requires that requests containing upload data set a
@@ -762,7 +757,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           urlRequest?.releasedBy(arena);
           responseInfo?.releasedBy(arena);
           if (superseded || state.done) return;
-          state.clearRedirectData();
+          state.releaseBody();
 
           final responseHeaders = _cronetToClientHeaders(
             responseInfo!.allHeaders!,
@@ -911,7 +906,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
               ..releaseBody()
               ..redirectHeaders = {
                 for (final MapEntry(:key, :value)
-                    in state.redirectHeaders!.entries)
+                    in state.redirectHeaders.entries)
                   if (!_requestBodyHeaders.contains(key.toLowerCase()))
                     key: value,
               };
@@ -932,7 +927,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           if (!_isSameOrigin(currentUrl, newLocation)) {
             state.redirectHeaders = {
               for (final MapEntry(:key, :value)
-                  in state.redirectHeaders!.entries)
+                  in state.redirectHeaders.entries)
                 if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()) &&
                     key.toLowerCase() != 'host')
                   key: value,
@@ -1218,7 +1213,7 @@ class CronetClient extends BaseClient {
     try {
       final cronetRequest = _buildUrlRequest(request.url.toString(), state);
       if (!request.followRedirects || request.maxRedirects <= 0) {
-        state.clearRedirectData();
+        state.releaseBody();
       }
       activeRequest.attach(cronetRequest);
       cronetRequest.start();
