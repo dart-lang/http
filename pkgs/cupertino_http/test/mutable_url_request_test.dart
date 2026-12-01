@@ -52,6 +52,16 @@ void main() {
       expect(request.allHttpHeaderFields!['header'], 'value');
       request.toString(); // Just verify that there is no crash.
     });
+    test('remove', () {
+      request.setValueForHttpHeaderField('Header', 'value');
+      expect(request.allHttpHeaderFields!['Header'], 'value');
+      request.setValueForHttpHeaderField('header', null);
+      expect(request.allHttpHeaderFields, anyOf(isNull, isEmpty));
+    });
+    test('remove empty', () {
+      request.setValueForHttpHeaderField('missing', null);
+      expect(request.allHttpHeaderFields, anyOf(isNull, isEmpty));
+    });
   });
 
   group('body', () {

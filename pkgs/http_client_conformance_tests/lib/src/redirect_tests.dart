@@ -328,7 +328,8 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2, containsPair('host', [loopback1]));
           expect(headers2, containsPair('hello', ['world']));
           expect(headers2, isNot(contains('authorization')));
-          expect(headers2, isNot(contains('cookie')));
+          expect(headers2,
+              isNot(containsPair('cookie', contains(contains('foo=bar')))));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers2, isNot(contains('proxy-authorization')));
         });
@@ -374,7 +375,8 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2, containsPair('host', [loopback2]));
           expect(headers2, containsPair('hello', ['world']));
           expect(headers2, isNot(contains('authorization')));
-          expect(headers2, isNot(contains('cookie')));
+          expect(headers2,
+              isNot(containsPair('cookie', contains(contains('foo=bar')))));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers2, isNot(contains('proxy-authorization')));
 
@@ -384,7 +386,8 @@ void testRedirect(Client Function() clientFactory,
           expect(headers3, containsPair('host', [localhost1]));
           expect(headers3, containsPair('hello', ['world']));
           expect(headers3, isNot(contains('authorization')));
-          expect(headers3, isNot(contains('cookie')));
+          expect(headers3,
+              isNot(containsPair('cookie', contains(contains('foo=bar')))));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers3, isNot(contains('proxy-authorization')));
         });
@@ -497,7 +500,8 @@ void testRedirect(Client Function() clientFactory,
         expect(headers2, containsPair('host', [loopback1]));
         expect(headers2, containsPair('hello', ['world']));
         expect(headers2, isNot(contains('authorization')));
-        expect(headers2, isNot(contains('cookie')));
+        expect(headers2,
+            isNot(containsPair('cookie', contains(contains('foo=bar')))));
         // TODO: enable this test when `package:http` requires Dart >=3.13
         // expect(headers2, isNot(contains('proxy-authorization')));
       });
@@ -559,7 +563,8 @@ void testRedirect(Client Function() clientFactory,
             expect(headers2, containsPair('host', [loopback2]));
             expect(headers2, containsPair('hello', ['world']));
             expect(headers2, isNot(contains('authorization')));
-            expect(headers2, isNot(contains('cookie')));
+            expect(headers2,
+                isNot(containsPair('cookie', contains(contains('foo=bar')))));
             // TODO: enable this test when `package:http` requires Dart >=3.13
             // expect(headers2, isNot(contains('proxy-authorization')));
           }
@@ -612,7 +617,8 @@ void testRedirect(Client Function() clientFactory,
         expect(headers2, containsPair('host', [loopback2]));
         expect(headers2, containsPair('hello', ['world']));
         expect(headers2, isNot(contains('authorization')));
-        expect(headers2, isNot(contains('cookie')));
+        expect(headers2,
+            isNot(containsPair('cookie', contains(contains('foo=bar')))));
         // TODO: enable this test when `package:http` requires Dart >=3.13
         // expect(headers2, isNot(contains('proxy-authorization')));
       });
@@ -663,7 +669,8 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2, containsPair('host', [loopback2]));
           expect(headers2, containsPair('hello', ['world']));
           expect(headers2, isNot(contains('authorization')));
-          expect(headers2, isNot(contains('cookie')));
+          expect(headers2,
+              isNot(containsPair('cookie', contains(contains('foo=bar')))));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers2, isNot(contains('proxy-authorization')));
         });
@@ -721,7 +728,8 @@ void testRedirect(Client Function() clientFactory,
             expect(headers2, containsPair('host', [loopback2]));
             expect(headers2, containsPair('hello', ['world']));
             expect(headers2, isNot(contains('authorization')));
-            expect(headers2, isNot(contains('cookie')));
+            expect(headers2,
+                isNot(containsPair('cookie', contains(contains('foo=bar')))));
             // TODO: enable this test when `package:http` requires Dart >=3.13
             // expect(headers2, isNot(contains('proxy-authorization')));
           }

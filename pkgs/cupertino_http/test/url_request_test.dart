@@ -58,4 +58,23 @@ void main() {
       request.toString(); // Just verify that there is no crash.
     });
   });
+
+  test('mutableCopy', () {
+    final uri = Uri.parse('http://www.example.com/foo?baz=3#bar');
+    final original = MutableURLRequest.fromUrl(uri)
+      ..httpMethod = 'POST'
+      ..setValueForHttpHeaderField('hello', 'world')
+      ..timeoutInterval = const Duration(seconds: 42);
+    final copy = original.mutableCopy()
+      ..httpMethod = 'GET'
+      ..setValueForHttpHeaderField('hello', 'changed');
+
+    expect(copy.url, uri);
+    expect(copy.httpMethod, 'GET');
+    expect(copy.allHttpHeaderFields, {'hello': 'changed'});
+    expect(copy.timeoutInterval, const Duration(seconds: 42));
+
+    expect(original.httpMethod, 'POST');
+    expect(original.allHttpHeaderFields, {'hello': 'world'});
+  });
 }
