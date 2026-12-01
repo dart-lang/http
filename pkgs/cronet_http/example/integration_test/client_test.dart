@@ -2,6 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cronet_http/cronet_http.dart';
@@ -22,6 +23,7 @@ Future<void> testConformance() async {
           canStreamRequestBody: false,
           canReceiveSetCookieHeaders: true,
           canSendCookieHeaders: true,
+          correctCrossHostRedirect: true,
           supportsAbort: true,
         );
       } finally {
@@ -37,6 +39,7 @@ Future<void> testConformance() async {
           canStreamRequestBody: false,
           canReceiveSetCookieHeaders: true,
           canSendCookieHeaders: true,
+          correctCrossHostRedirect: true,
           supportsAbort: true,
         );
       } finally {
@@ -57,6 +60,7 @@ Future<void> testConformance() async {
       canStreamRequestBody: false,
       canReceiveSetCookieHeaders: true,
       canSendCookieHeaders: true,
+      correctCrossHostRedirect: true,
       supportsAbort: true,
     );
   });
@@ -238,10 +242,154 @@ Future<void> testCronetExceptions() async {
   });
 }
 
+Future<void> testCrossOriginRedirects() async {
+  group('cross-origin redirects', () {
+    test('strips proxy-authorization and cookie2 headers', () async {
+      late Map<String, List<String>> targetHeaders;
+      final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          await request.drain<void>();
+          targetHeaders = {};
+          request.headers.forEach((k, v) => targetHeaders[k] = v);
+          await request.response.close();
+        });
+      addTearDown(server2.close);
+
+      final server1 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          await request.drain<void>();
+          await request.response.redirect(
+            Uri.http('127.0.0.1:${server2.port}', '/'),
+          );
+        });
+      addTearDown(server1.close);
+
+      final client = CronetClient.defaultCronetEngine();
+      addTearDown(client.close);
+
+      final request = Request('GET', Uri.http('localhost:${server1.port}', '/'))
+        ..headers['hello'] = 'world'
+        ..headers['proxy-authorization'] = 'secret'
+        ..headers['cookie2'] = 'foo=bar';
+      final response = await client.send(request);
+      await response.stream.drain<void>();
+
+      expect(response.statusCode, 200);
+      expect(targetHeaders, containsPair('hello', ['world']));
+      expect(targetHeaders, isNot(contains('proxy-authorization')));
+      expect(targetHeaders, isNot(contains('cookie2')));
+    });
+
+    test(
+      'same-origin POST 302 then cross-origin 307 drops body and auth',
+      () async {
+        late String step2Method;
+        late String? step2Auth;
+        late String targetMethod;
+        late List<int> targetBody;
+        late Map<String, List<String>> targetHeaders;
+
+        final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+          ..listen((request) async {
+            targetMethod = request.method;
+            targetBody = await request.expand((chunk) => chunk).toList();
+            targetHeaders = {};
+            request.headers.forEach((k, v) => targetHeaders[k] = v);
+            await request.response.close();
+          });
+        addTearDown(server2.close);
+
+        final server1 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+          ..listen((request) async {
+            await request.drain<void>();
+            if (request.uri.path == '/step1') {
+              await request.response.redirect(Uri(path: '/step2'));
+            } else {
+              step2Method = request.method;
+              step2Auth = request.headers.value('authorization');
+              await request.response.redirect(
+                Uri.http('127.0.0.1:${server2.port}', '/'),
+                status: HttpStatus.temporaryRedirect,
+              );
+            }
+          });
+        addTearDown(server1.close);
+
+        final client = CronetClient.defaultCronetEngine();
+        addTearDown(client.close);
+
+        final request =
+            Request('POST', Uri.http('localhost:${server1.port}', '/step1'))
+              ..body = 'Hello World!'
+              ..headers['authorization'] = 'secret'
+              ..headers['hello'] = 'world';
+        final response = await client.send(request);
+        await response.stream.drain<void>();
+
+        expect(response.statusCode, 200);
+        expect(step2Method, 'GET');
+        expect(step2Auth, 'secret');
+        expect(targetMethod, 'GET');
+        expect(targetBody, isEmpty);
+        expect(targetHeaders, containsPair('hello', ['world']));
+        expect(targetHeaders, isNot(contains('authorization')));
+        expect(targetHeaders, isNot(contains('content-type')));
+        expect(targetHeaders, isNot(contains('content-length')));
+      },
+    );
+
+    test('abort after cross-origin redirect', () async {
+      final server2Received = Completer<void>();
+      final releaseServer2 = Completer<void>();
+      addTearDown(() {
+        if (!releaseServer2.isCompleted) releaseServer2.complete();
+      });
+
+      final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          await request.drain<void>();
+          if (!server2Received.isCompleted) server2Received.complete();
+          await releaseServer2.future;
+          await request.response.close();
+        });
+      addTearDown(server2.close);
+
+      final server1 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          await request.drain<void>();
+          await request.response.redirect(
+            Uri.http('127.0.0.1:${server2.port}', '/'),
+          );
+        });
+      addTearDown(server1.close);
+
+      final client = CronetClient.defaultCronetEngine();
+      addTearDown(client.close);
+
+      final abortCompleter = Completer<void>();
+      final request = AbortableRequest(
+        'GET',
+        Uri.http('localhost:${server1.port}', '/'),
+        abortTrigger: abortCompleter.future,
+      )..headers['authorization'] = 'secret';
+
+      final responseFuture = client.send(request);
+      await server2Received.future;
+      abortCompleter.complete();
+
+      await expectLater(
+        responseFuture,
+        throwsA(isA<RequestAbortedException>()),
+      );
+    });
+  });
+}
+
 void main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   await testConformance();
   await testCronetStreamedResponse();
   await testCronetExceptions();
+  await testCrossOriginRedirects();
 }

@@ -1,6 +1,8 @@
 ## 1.10.3-wip
 
 * Improve download performance by increasing the read buffer size.
+* Strip sensitive request headers (`Authorization`, `Cookie`, `Cookie2`,
+  `Proxy-Authorization`) on cross-origin redirects.
 
 ## 1.10.2
 

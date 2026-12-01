@@ -497,16 +497,64 @@ class CronetEngine {
   }
 }
 
+const _sensitiveRedirectHeaders = {
+  'authorization',
+  'cookie',
+  'cookie2',
+  'proxy-authorization',
+};
+
+const _requestBodyHeaders = {
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-location',
+  'content-type',
+};
+
+bool _hasSensitiveRedirectHeaders(Map<String, String> headers) => headers.keys
+    .any((h) => _sensitiveRedirectHeaders.contains(h.toLowerCase()));
+
+bool _isSameOrigin(String fromUrl, String toUrl) {
+  final from = Uri.tryParse(fromUrl);
+  final to = Uri.tryParse(toUrl);
+  if (from == null || to == null) return false;
+  final resolvedTo = to.hasScheme ? to : from.resolveUri(to);
+  if (from.host.isEmpty || resolvedTo.host.isEmpty) return false;
+  return from.scheme == resolvedTo.scheme &&
+      from.host == resolvedTo.host &&
+      from.port == resolvedTo.port;
+}
+
 /// Owns the [jb.UrlRequest] global reference created in [CronetClient.send] so
 /// it can be cancelled or released from `abortTrigger`,
 /// `StreamController.onCancel`, or Cronet callbacks without double-releasing
 /// or capturing [CronetClient.send]'s local variables in a closure context.
 final class _ActiveUrlRequest {
   jb.UrlRequest? _request;
+  bool _isAborted = false;
+
+  bool get isAborted => _isAborted;
 
   void attach(jb.UrlRequest request) {
     assert(_request == null);
     _request = request;
+  }
+
+  void replace(jb.UrlRequest nextRequest) {
+    final previous = _request;
+    _request = nextRequest;
+    if (previous == null) return;
+    try {
+      previous.cancel();
+    } finally {
+      previous.release();
+    }
+  }
+
+  void abort() {
+    _isAborted = true;
+    cancelAndRelease();
   }
 
   void release() {
@@ -527,6 +575,121 @@ final class _ActiveUrlRequest {
     }
   }
 }
+
+/// Mutable state shared across a [CronetClient.send] call and any replacement
+/// [jb.UrlRequest] started to strip sensitive headers on a cross-origin
+/// redirect.
+final class _RequestState {
+  final CronetEngine engine;
+  final BaseRequest request;
+  final Completer<CronetStreamedResponse> responseCompleter;
+  final HttpClientRequestProfile? profile;
+  final _ActiveUrlRequest activeRequest;
+
+  int numRedirects = 0;
+  int priorReceivedByteCount = 0;
+  bool done = false;
+
+  String method;
+
+  /// Non-null only while the active request carries headers listed in
+  /// [_sensitiveRedirectHeaders] and may still follow a redirect.
+  Map<String, String>? headers;
+  Uint8List? body;
+
+  _RequestState({
+    required this.engine,
+    required this.request,
+    required this.responseCompleter,
+    required this.profile,
+    required this.activeRequest,
+    required this.method,
+    required this.headers,
+    required this.body,
+  });
+
+  void clearRedirectData() {
+    headers = null;
+    body = null;
+  }
+
+  void markDone() {
+    done = true;
+    clearRedirectData();
+  }
+}
+
+jb.UrlRequest _buildUrlRequest(
+  CronetEngine engine,
+  String url,
+  String method,
+  Map<String, String> headers,
+  Uint8List? body,
+  _RequestState state,
+) => using((arena) {
+  final jUrl = url.toJString()..releasedBy(arena);
+  final jMethod = method.toJString()..releasedBy(arena);
+  final callbacks = _urlRequestCallbacks(state, arena)..releasedBy(arena);
+  final callbackProxy = jb.UrlRequestCallbackProxy(callbacks)
+    ..releasedBy(arena);
+  final builder = engine._engine.newUrlRequestBuilder(
+    jUrl,
+    callbackProxy,
+    CronetClient._executor as jb.Executor,
+  )!..releasedBy(arena);
+  builder.setHttpMethod(jMethod)?.release();
+
+  final hasBody = body != null && body.isNotEmpty;
+  var requestHeaders = headers;
+  if (hasBody &&
+      !requestHeaders.keys.any((h) => h.toLowerCase() == 'content-type')) {
+    // Cronet requires that requests containing upload data set a
+    // 'Content-Type' header.
+    requestHeaders = {
+      ...requestHeaders,
+      'content-type': 'application/octet-stream',
+    };
+  }
+  requestHeaders.forEach(
+    (k, v) => builder
+        .addHeader(
+          k.toJString()..releasedBy(arena),
+          v.toJString()..releasedBy(arena),
+        )
+        ?.release(),
+  );
+
+  if (hasBody) {
+    final JByteBuffer data;
+    try {
+      data = body.toJByteBuffer()..releasedBy(arena);
+    } on JThrowable catch (e) {
+      // There are no unit tests for this code. You can verify this behavior
+      // manually by incrementally increasing the amount of body data in
+      // `CronetClient.post` until you get this exception.
+      if (e.message.contains('java.lang.OutOfMemoryError:')) {
+        final message = e.message;
+        e.release();
+        throw ClientException(
+          'Not enough memory for request body: $message',
+          state.request.url,
+        );
+      }
+      rethrow;
+    }
+
+    final uploadDataProvider = jb.UploadDataProviders.create$2(data)!
+      ..releasedBy(arena);
+    builder
+        .setUploadDataProvider(
+          uploadDataProvider,
+          CronetClient._executor as jb.Executor,
+        )
+        ?.release();
+  }
+
+  return builder.build()!;
+});
 
 Map<String, String> _cronetToClientHeaders(
   JMap<JString?, JList<JString?>?> cronetHeaders,
@@ -549,10 +712,7 @@ Map<String, String> _cronetToClientHeaders(
 });
 
 jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
-  BaseRequest request,
-  Completer<CronetStreamedResponse> responseCompleter,
-  HttpClientRequestProfile? profile,
-  _ActiveUrlRequest activeRequest,
+  _RequestState state,
   Arena requestArena,
 ) {
   StreamController<List<int>>? responseStream;
@@ -561,8 +721,10 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
   // So the view is created once per response, rather than once per chunk of
   // response data, to avoid overflowing the JNI global reference table.
   Uint8List? jByteBufferView;
-  var numRedirects = 0;
-  var responseStreamCancelled = false;
+  // Set to `true` when this `UrlRequest` is cancelled and replaced by a fresh
+  // request on a cross-origin redirect so its asynchronous `onCanceled`
+  // callback does not release or fail the replacement request.
+  var superseded = false;
 
   // The order of callbacks generated by Cronet is documented here:
   // https://developer.android.com/guide/topics/connectivity/cronet/lifecycle
@@ -578,7 +740,8 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
         using((arena) {
           urlRequest?.releasedBy(arena);
           responseInfo?.releasedBy(arena);
-          if (responseStreamCancelled) return;
+          if (superseded || state.done) return;
+          state.clearRedirectData();
 
           final responseHeaders = _cronetToClientHeaders(
             responseInfo!.allHeaders!,
@@ -591,12 +754,12 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
                 contentLength == null) {
               final error = ClientException(
                 'Invalid content-length header [$contentLengthHeader].',
-                request.url,
+                state.request.url,
               );
-              responseStreamCancelled = true;
-              activeRequest.cancelAndRelease();
-              responseCompleter.completeError(error);
-              profile?.requestData.closeWithError(error.toString());
+              state.done = true;
+              state.activeRequest.cancelAndRelease();
+              state.responseCompleter.completeError(error);
+              state.profile?.requestData.closeWithError(error.toString());
               return;
             }
           }
@@ -605,39 +768,40 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
             onCancel: () {
               // The user did `response.stream.cancel()`. We can just pretend
               // that the response completed normally.
-              if (responseStreamCancelled) return;
-              responseStreamCancelled = true;
-              activeRequest.cancelAndRelease();
+              if (state.done) return;
+              state.done = true;
+              state.activeRequest.cancelAndRelease();
               responseStream!.sink.close();
               jByteBufferView = null;
-              profile?.responseData.close();
+              state.profile?.responseData.close();
             },
           );
           final reasonPhrase = responseInfo.httpStatusText!.toDartString(
             releaseOriginal: true,
           );
-          responseCompleter.complete(
+          state.responseCompleter.complete(
             CronetStreamedResponse._(
               responseStream!.stream,
               responseInfo.httpStatusCode,
               negotiatedProtocol: responseInfo.negotiatedProtocol!.toDartString(
                 releaseOriginal: true,
               ),
-              receivedByteCount: responseInfo.receivedByteCount,
+              receivedByteCount:
+                  state.priorReceivedByteCount + responseInfo.receivedByteCount,
               wasCached: responseInfo.wasCached(),
               url: Uri.parse(
                 responseInfo.url!.toDartString(releaseOriginal: true),
               ),
               contentLength: contentLength,
               reasonPhrase: reasonPhrase,
-              request: request,
+              request: state.request,
               isRedirect: false,
               headers: responseHeaders,
             ),
           );
 
-          profile?.requestData.close();
-          profile?.responseData
+          state.profile?.requestData.close();
+          state.profile?.responseData
             ?..contentLength = contentLength
             ..headersCommaValues = responseHeaders
             ..isRedirect = false
@@ -656,38 +820,40 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           urlRequest?.releasedBy(arena);
           responseInfo?.releasedBy(arena);
           newLocationUrl?.releasedBy(arena);
-          if (responseStreamCancelled) return;
+          if (superseded || state.done || state.activeRequest.isAborted) return;
 
-          if (!request.followRedirects) {
+          if (!state.request.followRedirects) {
             final responseHeaders = _cronetToClientHeaders(
               responseInfo!.allHeaders!,
             );
             final reasonPhrase = responseInfo.httpStatusText!.toDartString(
               releaseOriginal: true,
             );
-            responseStreamCancelled = true;
-            activeRequest.cancelAndRelease();
-            responseCompleter.complete(
+            state.markDone();
+            state.activeRequest.cancelAndRelease();
+            state.responseCompleter.complete(
               CronetStreamedResponse._(
                 const Stream.empty(), // Cronet provides no body for redirects.
                 responseInfo.httpStatusCode,
                 negotiatedProtocol: responseInfo.negotiatedProtocol!
                     .toDartString(releaseOriginal: true),
-                receivedByteCount: responseInfo.receivedByteCount,
+                receivedByteCount:
+                    state.priorReceivedByteCount +
+                    responseInfo.receivedByteCount,
                 wasCached: responseInfo.wasCached(),
                 url: Uri.parse(
                   responseInfo.url!.toDartString(releaseOriginal: true),
                 ),
                 contentLength: 0,
                 reasonPhrase: reasonPhrase,
-                request: request,
+                request: state.request,
                 isRedirect: true,
                 headers: responseHeaders,
               ),
             );
 
-            profile?.requestData.close();
-            profile?.responseData
+            state.profile?.requestData.close();
+            state.profile?.responseData
               ?..headersCommaValues = responseHeaders
               ..isRedirect = true
               ..reasonPhrase = reasonPhrase
@@ -697,30 +863,117 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
 
             return;
           }
-          ++numRedirects;
-          if (numRedirects <= request.maxRedirects) {
-            profile?.responseData.addRedirect(
-              HttpProfileRedirectData(
-                statusCode: responseInfo!.httpStatusCode,
-                // This method is not correct for status codes 303 to 307.
-                // Cronet does not seem to have a way to get the method so
-                // we'd have to calculate it according to the rules in
-                // RFC-7231.
-                method: 'GET',
-                location: newLocationUrl!.toDartString(),
-              ),
-            );
-            urlRequest!.followRedirect();
-          } else {
+          ++state.numRedirects;
+          if (state.numRedirects > state.request.maxRedirects) {
             final error = ClientException(
               'Redirect limit exceeded',
-              request.url,
+              state.request.url,
             );
-            responseStreamCancelled = true;
-            activeRequest.cancelAndRelease();
-            responseCompleter.completeError(error);
-            profile?.requestData.closeWithError(error.toString());
+            state.markDone();
+            state.activeRequest.cancelAndRelease();
+            state.responseCompleter.completeError(error);
+            state.profile?.requestData.closeWithError(error.toString());
+            return;
           }
+
+          final statusCode = responseInfo!.httpStatusCode;
+          final upperMethod = state.method.toUpperCase();
+          final changeToGet =
+              (statusCode == 303 &&
+                  upperMethod != 'GET' &&
+                  upperMethod != 'HEAD') ||
+              ((statusCode == 301 || statusCode == 302) &&
+                  upperMethod == 'POST');
+          if (changeToGet) {
+            state
+              ..method = 'GET'
+              ..body = null;
+            if (state.headers case final headers?) {
+              state.headers = {
+                for (final MapEntry(:key, :value) in headers.entries)
+                  if (!_requestBodyHeaders.contains(key.toLowerCase()))
+                    key: value,
+              };
+            }
+          }
+
+          final newLocation = newLocationUrl!.toDartString();
+          state.profile?.responseData.addRedirect(
+            HttpProfileRedirectData(
+              statusCode: statusCode,
+              method: state.method,
+              location: newLocation,
+            ),
+          );
+
+          if (state.headers case final headers?) {
+            final currentUrl = responseInfo.url!.toDartString(
+              releaseOriginal: true,
+            );
+            if (!_isSameOrigin(currentUrl, newLocation)) {
+              // Cronet copies caller-supplied headers across redirects when
+              // `followRedirect()` is called. Cancel this request and start a
+              // new one with sensitive headers removed.
+              final filteredHeaders = {
+                for (final MapEntry(:key, :value) in headers.entries)
+                  if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()) &&
+                      key.toLowerCase() != 'host')
+                    key: value,
+              };
+              final nextBody = state.body;
+              state
+                ..priorReceivedByteCount += responseInfo.receivedByteCount
+                ..clearRedirectData();
+
+              if (state.engine._isClosed) {
+                final error = ClientException(
+                  'HTTP request failed. CronetEngine is already closed.',
+                  state.request.url,
+                );
+                state.done = true;
+                state.activeRequest.cancelAndRelease();
+                state.responseCompleter.completeError(error);
+                state.profile?.requestData.closeWithError(error.toString());
+                return;
+              }
+
+              try {
+                final nextRequest = _buildUrlRequest(
+                  state.engine,
+                  newLocation,
+                  state.method,
+                  filteredHeaders,
+                  nextBody,
+                  state,
+                );
+                superseded = true;
+                state.activeRequest.replace(nextRequest);
+                nextRequest.start();
+              } catch (e, st) {
+                final ClientException error;
+                if (e is JThrowable) {
+                  final message = e.message;
+                  e.release();
+                  error = ClientException(message, state.request.url);
+                } else if (e is ClientException) {
+                  error = e;
+                } else {
+                  error = ClientException(e.toString(), state.request.url);
+                }
+                state.done = true;
+                if (superseded) {
+                  state.activeRequest.release();
+                } else {
+                  state.activeRequest.cancelAndRelease();
+                }
+                state.responseCompleter.completeError(error, st);
+                state.profile?.requestData.closeWithError(error.toString());
+              }
+              return;
+            }
+          }
+
+          urlRequest!.followRedirect();
         });
       },
       onReadCompleted$async: true,
@@ -729,11 +982,11 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           urlRequest?.releasedBy(arena);
           responseInfo?.releasedBy(arena);
           byteBuffer?.releasedBy(arena);
-          if (responseStreamCancelled) return;
+          if (superseded || state.done) return;
           byteBuffer!.flip();
           final data = jByteBufferView!.sublist(0, byteBuffer.remaining);
           responseStream!.add(data);
-          profile?.responseData.bodySink.add(data);
+          state.profile?.responseData.bodySink.add(data);
 
           byteBuffer.clear();
           urlRequest!.read(byteBuffer);
@@ -744,12 +997,13 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
         using((arena) {
           urlRequest?.releasedBy(arena);
           responseInfo?.releasedBy(arena);
-          activeRequest.release();
-          if (responseStreamCancelled) return;
-          responseStreamCancelled = true;
+          if (superseded) return;
+          state.activeRequest.release();
+          if (state.done) return;
+          state.markDone();
           responseStream!.sink.close();
           jByteBufferView = null;
-          profile?.responseData.close();
+          state.profile?.responseData.close();
         });
       },
       onFailed$async: true,
@@ -758,19 +1012,23 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           urlRequest?.releasedBy(arena);
           responseInfo?.releasedBy(arena);
           cronetException?.releasedBy(arena);
-          activeRequest.release();
-          if (responseStreamCancelled) return;
-          responseStreamCancelled = true;
-          final error = _convertCronetException(cronetException, request.url);
+          if (superseded) return;
+          state.activeRequest.release();
+          if (state.done) return;
+          state.markDone();
+          final error = _convertCronetException(
+            cronetException,
+            state.request.url,
+          );
 
           if (responseStream == null) {
-            responseCompleter.completeError(error);
+            state.responseCompleter.completeError(error);
           } else {
             responseStream!.addError(error);
             responseStream!.close();
           }
 
-          if (profile != null) {
+          if (state.profile case final profile?) {
             if (profile.requestData.endTime == null) {
               profile.requestData.closeWithError(error.toString());
             } else {
@@ -787,19 +1045,20 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
         using((arena) {
           urlRequest?.releasedBy(arena);
           urlResponseInfo?.releasedBy(arena);
-          activeRequest.release();
-          if (responseStreamCancelled) return;
-          responseStreamCancelled = true;
-          final error = RequestAbortedException(request.url);
+          if (superseded) return;
+          state.activeRequest.release();
+          if (state.done) return;
+          state.markDone();
+          final error = RequestAbortedException(state.request.url);
           if (responseStream == null) {
-            responseCompleter.completeError(error);
+            state.responseCompleter.completeError(error);
           } else {
             if (!responseStream!.isClosed) {
               responseStream!.sink.addError(error);
               responseStream!.close();
             }
           }
-          if (profile != null) {
+          if (state.profile case final profile?) {
             if (profile.requestData.endTime == null) {
               profile.requestData.closeWithError(error.toString());
             } else {
@@ -941,79 +1200,39 @@ class CronetClient extends BaseClient {
     profile?.requestData.bodySink.add(body);
 
     final activeRequest = _ActiveUrlRequest();
-    final cronetRequest = using((arena) {
-      final jUrl = request.url.toString().toJString()..releasedBy(arena);
-      final jMethod = request.method.toJString()..releasedBy(arena);
-      final callbacks = _urlRequestCallbacks(
-        request,
-        responseCompleter,
-        profile,
-        activeRequest,
-        arena,
-      )..releasedBy(arena);
-      final callbackProxy = jb.UrlRequestCallbackProxy(callbacks)
-        ..releasedBy(arena);
-      final builder = engine._engine.newUrlRequestBuilder(
-        jUrl,
-        callbackProxy,
-        _executor as jb.Executor,
-      )!..releasedBy(arena);
-      builder.setHttpMethod(jMethod)?.release();
-
-      var headers = request.headers;
-      if (body.isNotEmpty &&
-          !headers.keys.any((h) => h.toLowerCase() == 'content-type')) {
-        // Cronet requires that requests containing upload data set a
-        // 'Content-Type' header.
-        headers = {...headers, 'content-type': 'application/octet-stream'};
-      }
-      headers.forEach(
-        (k, v) => builder
-            .addHeader(
-              k.toJString()..releasedBy(arena),
-              v.toJString()..releasedBy(arena),
-            )
-            ?.release(),
-      );
-
-      if (body.isNotEmpty) {
-        final JByteBuffer data;
-        try {
-          data = body.toJByteBuffer()..releasedBy(arena);
-        } on JThrowable catch (e) {
-          // There are no unit tests for this code. You can verify this behavior
-          // manually by incrementally increasing the amount of body data in
-          // `CronetClient.post` until you get this exception.
-          if (e.message.contains('java.lang.OutOfMemoryError:')) {
-            final message = e.message;
-            e.release();
-            throw ClientException(
-              'Not enough memory for request body: $message',
-              request.url,
-            );
-          }
-          rethrow;
-        }
-
-        final uploadDataProvider = jb.UploadDataProviders.create$2(data)!
-          ..releasedBy(arena);
-        builder
-            .setUploadDataProvider(uploadDataProvider, _executor as jb.Executor)
-            ?.release();
-      }
-
-      return builder.build()!;
-    });
+    final retainForRedirect =
+        request.followRedirects &&
+        request.maxRedirects > 0 &&
+        _hasSensitiveRedirectHeaders(request.headers);
+    final state = _RequestState(
+      engine: engine,
+      request: request,
+      responseCompleter: responseCompleter,
+      profile: profile,
+      activeRequest: activeRequest,
+      method: request.method,
+      headers: retainForRedirect ? Map.of(request.headers) : null,
+      body: retainForRedirect && body.isNotEmpty ? body : null,
+    );
+    final cronetRequest = _buildUrlRequest(
+      engine,
+      request.url.toString(),
+      request.method,
+      request.headers,
+      body,
+      state,
+    );
 
     activeRequest.attach(cronetRequest);
     try {
       cronetRequest.start();
     } catch (_) {
+      state.clearRedirectData();
       activeRequest.release();
       rethrow;
     }
     if (request case Abortable(:final abortTrigger?)) {
-      unawaited(abortTrigger.whenComplete(activeRequest.cancelAndRelease));
+      unawaited(abortTrigger.whenComplete(activeRequest.abort));
     }
   }
 }
