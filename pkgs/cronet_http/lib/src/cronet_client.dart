@@ -497,6 +497,9 @@ class CronetEngine {
   }
 }
 
+/// Headers that should be removed on cross-origin redirect.
+///
+/// See [RFC 9110, 15.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4-6.3)
 const _sensitiveRedirectHeaders = {
   'authorization',
   'cookie',
@@ -504,6 +507,10 @@ const _sensitiveRedirectHeaders = {
   'proxy-authorization',
 };
 
+/// Headers related to the request body that should be removed when a redirect
+/// removes the request body.
+///
+/// See [RFC 9110, 15.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4-6.5)
 const _requestBodyHeaders = {
   'content-encoding',
   'content-language',
@@ -576,9 +583,16 @@ final class _ActiveUrlRequest {
   }
 }
 
-/// Mutable state shared across a [CronetClient.send] call and any replacement
-/// [jb.UrlRequest] started to strip sensitive headers on a cross-origin
-/// redirect.
+/// State related to the current request.
+///
+/// Cronet does not strip sensitive headers when redirecting cross origins.
+///
+/// When a request containing a sensitive header is redirected across origins,
+/// we cancel the original request and start a new one with the sensitive
+/// headers removed.
+///
+/// This class acts as a container for request data that must be preserved
+/// across those redirects.
 final class _RequestState {
   final CronetEngine engine;
   final BaseRequest request;
@@ -596,13 +610,15 @@ final class _RequestState {
 
   /// Non-null only while the active request carries headers listed in
   /// [_sensitiveRedirectHeaders] and may still follow a redirect.
-  Map<String, String>? headers;
+  Map<String, String>? _redirectHeaders;
 
-  /// Direct buffer backing the request body, retained only alongside [headers]
-  /// so a cross-origin redirect replacement can reuse it via
+  /// Direct buffer backing the request body, retained only alongside
+  /// [_redirectHeaders] so a cross-origin redirect replacement can reuse it via
   /// `UploadDataProviders.create` (which slices the buffer without modifying
   /// its position or limit) instead of retaining a duplicate Dart [Uint8List].
-  JByteBuffer? body;
+  JByteBuffer? _redirectBody;
+
+  bool get hasRedirectData => _redirectHeaders != null;
 
   _RequestState({
     required this.engine,
@@ -611,24 +627,53 @@ final class _RequestState {
     required this.profile,
     required this.activeRequest,
     required this.method,
-    required this.headers,
-    required this.body,
   });
 
-  void clearBody() {
-    body?.release();
-    body = null;
+  void retainForRedirect(Map<String, String> headers, JByteBuffer? body) {
+    assert(_redirectHeaders == null && _redirectBody == null);
+    _redirectHeaders = headers;
+    _redirectBody = body;
   }
 
-  JByteBuffer? takeBody() {
-    final buffer = body;
-    body = null;
-    return buffer;
+  void changeToGet() {
+    method = 'GET';
+    _redirectBody?.release();
+    _redirectBody = null;
+    if (_redirectHeaders case final headers?) {
+      _redirectHeaders = {
+        for (final MapEntry(:key, :value) in headers.entries)
+          if (!_requestBodyHeaders.contains(key.toLowerCase())) key: value,
+      };
+    }
+  }
+
+  /// Builds a replacement request for a cross-origin redirect with sensitive
+  /// headers and `Host` removed, then releases the retained redirect data.
+  jb.UrlRequest buildCrossOriginRedirectRequest(String newLocation) {
+    final headers = _redirectHeaders!;
+    final filteredHeaders = {
+      for (final MapEntry(:key, :value) in headers.entries)
+        if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()) &&
+            key.toLowerCase() != 'host')
+          key: value,
+    };
+    try {
+      return _buildUrlRequest(
+        newLocation,
+        method,
+        filteredHeaders,
+        _redirectBody,
+        this,
+      );
+    } finally {
+      clearRedirectData();
+    }
   }
 
   void clearRedirectData() {
-    headers = null;
-    clearBody();
+    _redirectHeaders = null;
+    _redirectBody?.release();
+    _redirectBody = null;
   }
 
   void markDone() {
@@ -903,16 +948,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
               ((statusCode == 301 || statusCode == 302) &&
                   upperMethod == 'POST');
           if (changeToGet) {
-            state
-              ..method = 'GET'
-              ..clearBody();
-            if (state.headers case final headers?) {
-              state.headers = {
-                for (final MapEntry(:key, :value) in headers.entries)
-                  if (!_requestBodyHeaders.contains(key.toLowerCase()))
-                    key: value,
-              };
-            }
+            state.changeToGet();
           }
 
           final newLocation = newLocationUrl!.toDartString();
@@ -924,7 +960,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
             ),
           );
 
-          if (state.headers case final headers?) {
+          if (state.hasRedirectData) {
             final currentUrl = responseInfo.url!.toDartString(
               releaseOriginal: true,
             );
@@ -932,16 +968,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
               // Cronet copies caller-supplied headers across redirects when
               // `followRedirect()` is called. Cancel this request and start a
               // new one with sensitive headers removed.
-              final filteredHeaders = {
-                for (final MapEntry(:key, :value) in headers.entries)
-                  if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()) &&
-                      key.toLowerCase() != 'host')
-                    key: value,
-              };
-              final nextBody = state.takeBody()?..releasedBy(arena);
-              state
-                ..priorReceivedByteCount += responseInfo.receivedByteCount
-                ..clearRedirectData();
+              state.priorReceivedByteCount += responseInfo.receivedByteCount;
 
               if (state.engine._isClosed) {
                 final error = ClientException(
@@ -956,12 +983,8 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
               }
 
               try {
-                final nextRequest = _buildUrlRequest(
+                final nextRequest = state.buildCrossOriginRedirectRequest(
                   newLocation,
-                  state.method,
-                  filteredHeaders,
-                  nextBody,
-                  state,
                 );
                 superseded = true;
                 state.activeRequest.replace(nextRequest);
@@ -1217,11 +1240,6 @@ class CronetClient extends BaseClient {
     profile?.requestData.bodySink.add(body);
 
     final activeRequest = _ActiveUrlRequest();
-    final retainForRedirect =
-        request.followRedirects &&
-        request.maxRedirects > 0 &&
-        _hasSensitiveRedirectHeaders(request.headers);
-    final bodyBuffer = _createBodyBuffer(body, request.url);
     final state = _RequestState(
       engine: engine,
       request: request,
@@ -1229,9 +1247,8 @@ class CronetClient extends BaseClient {
       profile: profile,
       activeRequest: activeRequest,
       method: request.method,
-      headers: retainForRedirect ? Map.of(request.headers) : null,
-      body: retainForRedirect ? bodyBuffer : null,
     );
+    final bodyBuffer = _createBodyBuffer(body, request.url);
     try {
       final cronetRequest = _buildUrlRequest(
         request.url.toString(),
@@ -1243,13 +1260,16 @@ class CronetClient extends BaseClient {
       activeRequest.attach(cronetRequest);
       cronetRequest.start();
     } catch (_) {
-      state.clearRedirectData();
+      bodyBuffer?.release();
       activeRequest.release();
       rethrow;
-    } finally {
-      if (!retainForRedirect) {
-        bodyBuffer?.release();
-      }
+    }
+    if (request.followRedirects &&
+        request.maxRedirects > 0 &&
+        _hasSensitiveRedirectHeaders(request.headers)) {
+      state.retainForRedirect(Map.of(request.headers), bodyBuffer);
+    } else {
+      bodyBuffer?.release();
     }
     if (request case Abortable(:final abortTrigger?)) {
       unawaited(abortTrigger.whenComplete(activeRequest.abort));
