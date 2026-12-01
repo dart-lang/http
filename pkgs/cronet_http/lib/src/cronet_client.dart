@@ -519,9 +519,6 @@ const _requestBodyHeaders = {
   'content-type',
 };
 
-bool _hasSensitiveRedirectHeaders(Map<String, String> headers) => headers.keys
-    .any((h) => _sensitiveRedirectHeaders.contains(h.toLowerCase()));
-
 bool _isSameOrigin(String fromUrl, String toUrl) {
   final from = Uri.tryParse(fromUrl);
   final to = Uri.tryParse(toUrl);
@@ -587,12 +584,13 @@ final class _ActiveUrlRequest {
 ///
 /// Cronet does not strip sensitive headers when redirecting cross origins.
 ///
-/// When a request containing a sensitive header is redirected across origins,
-/// we cancel the original request and start a new one with the sensitive
-/// headers removed.
+/// When a request is redirected, we cancel the original request and start a new
+/// one (removing sensitive headers on cross-origin redirects) instead of
+/// calling `followRedirect()`.
 ///
-/// This class acts as a container for request data that must be preserved
-/// across those redirects.
+/// This class acts as a container for request data that must be preserved in
+/// order to construct redirect requests (e.g. `redirectHeaders`) and the final
+/// response (e.g. `numRedirects`).
 final class _RequestState {
   final CronetEngine engine;
   final BaseRequest request;
@@ -608,17 +606,17 @@ final class _RequestState {
 
   String method;
 
-  /// Non-null only while the active request carries headers listed in
-  /// [_sensitiveRedirectHeaders] and may still follow a redirect.
-  Map<String, String>? _redirectHeaders;
+  /// Headers for the next request, updated as redirects change the method or
+  /// cross origins and cleared once redirects can no longer occur.
+  Map<String, String>? redirectHeaders;
 
-  /// Direct buffer backing the request body, retained only alongside
-  /// [_redirectHeaders] so a cross-origin redirect replacement can reuse it via
+  /// Direct buffer backing the request body. Retained until redirects can no
+  /// longer occur so redirect requests can reuse it via
   /// `UploadDataProviders.create` (which slices the buffer without modifying
   /// its position or limit) instead of retaining a duplicate Dart [Uint8List].
   JByteBuffer? _redirectBody;
 
-  bool get hasRedirectData => _redirectHeaders != null;
+  JByteBuffer? get redirectBody => _redirectBody;
 
   _RequestState({
     required this.engine,
@@ -626,54 +624,18 @@ final class _RequestState {
     required this.responseCompleter,
     required this.profile,
     required this.activeRequest,
-    required this.method,
-  });
+    required this._redirectBody,
+  }) : method = request.method,
+       redirectHeaders = Map.of(request.headers);
 
-  void retainForRedirect(Map<String, String> headers, JByteBuffer? body) {
-    assert(_redirectHeaders == null && _redirectBody == null);
-    _redirectHeaders = headers;
-    _redirectBody = body;
-  }
-
-  void changeToGet() {
-    method = 'GET';
+  void releaseBody() {
     _redirectBody?.release();
     _redirectBody = null;
-    if (_redirectHeaders case final headers?) {
-      _redirectHeaders = {
-        for (final MapEntry(:key, :value) in headers.entries)
-          if (!_requestBodyHeaders.contains(key.toLowerCase())) key: value,
-      };
-    }
-  }
-
-  /// Builds a replacement request for a cross-origin redirect with sensitive
-  /// headers and `Host` removed, then releases the retained redirect data.
-  jb.UrlRequest buildCrossOriginRedirectRequest(String newLocation) {
-    final headers = _redirectHeaders!;
-    final filteredHeaders = {
-      for (final MapEntry(:key, :value) in headers.entries)
-        if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()) &&
-            key.toLowerCase() != 'host')
-          key: value,
-    };
-    try {
-      return _buildUrlRequest(
-        newLocation,
-        method,
-        filteredHeaders,
-        _redirectBody,
-        this,
-      );
-    } finally {
-      clearRedirectData();
-    }
   }
 
   void clearRedirectData() {
-    _redirectHeaders = null;
-    _redirectBody?.release();
-    _redirectBody = null;
+    redirectHeaders = null;
+    releaseBody();
   }
 
   void markDone() {
@@ -702,57 +664,53 @@ JByteBuffer? _createBodyBuffer(Uint8List body, Uri requestUrl) {
   }
 }
 
-jb.UrlRequest _buildUrlRequest(
-  String url,
-  String method,
-  Map<String, String> headers,
-  JByteBuffer? body,
-  _RequestState state,
-) => using((arena) {
-  final jUrl = url.toJString()..releasedBy(arena);
-  final jMethod = method.toJString()..releasedBy(arena);
-  final callbacks = _urlRequestCallbacks(state, arena)..releasedBy(arena);
-  final callbackProxy = jb.UrlRequestCallbackProxy(callbacks)
-    ..releasedBy(arena);
-  final builder = state.engine._engine.newUrlRequestBuilder(
-    jUrl,
-    callbackProxy,
-    CronetClient._executor as jb.Executor,
-  )!..releasedBy(arena);
-  builder.setHttpMethod(jMethod)?.release();
+jb.UrlRequest _buildUrlRequest(String url, _RequestState state) =>
+    using((arena) {
+      final jUrl = url.toJString()..releasedBy(arena);
+      final jMethod = state.method.toJString()..releasedBy(arena);
+      final callbacks = _urlRequestCallbacks(state, arena)..releasedBy(arena);
+      final callbackProxy = jb.UrlRequestCallbackProxy(callbacks)
+        ..releasedBy(arena);
+      final builder = state.engine._engine.newUrlRequestBuilder(
+        jUrl,
+        callbackProxy,
+        CronetClient._executor as jb.Executor,
+      )!..releasedBy(arena);
+      builder.setHttpMethod(jMethod)?.release();
 
-  var requestHeaders = headers;
-  if (body != null &&
-      !requestHeaders.keys.any((h) => h.toLowerCase() == 'content-type')) {
-    // Cronet requires that requests containing upload data set a
-    // 'Content-Type' header.
-    requestHeaders = {
-      ...requestHeaders,
-      'content-type': 'application/octet-stream',
-    };
-  }
-  requestHeaders.forEach(
-    (k, v) => builder
-        .addHeader(
-          k.toJString()..releasedBy(arena),
-          v.toJString()..releasedBy(arena),
-        )
-        ?.release(),
-  );
+      final body = state.redirectBody;
+      var requestHeaders = state.redirectHeaders!;
+      if (body != null &&
+          !requestHeaders.keys.any((h) => h.toLowerCase() == 'content-type')) {
+        // Cronet requires that requests containing upload data set a
+        // 'Content-Type' header.
+        requestHeaders = {
+          ...requestHeaders,
+          'content-type': 'application/octet-stream',
+        };
+      }
+      requestHeaders.forEach(
+        (k, v) => builder
+            .addHeader(
+              k.toJString()..releasedBy(arena),
+              v.toJString()..releasedBy(arena),
+            )
+            ?.release(),
+      );
 
-  if (body != null) {
-    final uploadDataProvider = jb.UploadDataProviders.create$2(body)!
-      ..releasedBy(arena);
-    builder
-        .setUploadDataProvider(
-          uploadDataProvider,
-          CronetClient._executor as jb.Executor,
-        )
-        ?.release();
-  }
+      if (body != null) {
+        final uploadDataProvider = jb.UploadDataProviders.create$2(body)!
+          ..releasedBy(arena);
+        builder
+            .setUploadDataProvider(
+              uploadDataProvider,
+              CronetClient._executor as jb.Executor,
+            )
+            ?.release();
+      }
 
-  return builder.build()!;
-});
+      return builder.build()!;
+    });
 
 Map<String, String> _cronetToClientHeaders(
   JMap<JString?, JList<JString?>?> cronetHeaders,
@@ -785,8 +743,8 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
   // response data, to avoid overflowing the JNI global reference table.
   Uint8List? jByteBufferView;
   // Set to `true` when this `UrlRequest` is cancelled and replaced by a fresh
-  // request on a cross-origin redirect so its asynchronous `onCanceled`
-  // callback does not release or fail the replacement request.
+  // request on a redirect so its asynchronous `onCanceled` callback does not
+  // release or fail the replacement request.
   var superseded = false;
 
   // The order of callbacks generated by Cronet is documented here:
@@ -948,7 +906,15 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
               ((statusCode == 301 || statusCode == 302) &&
                   upperMethod == 'POST');
           if (changeToGet) {
-            state.changeToGet();
+            state
+              ..method = 'GET'
+              ..releaseBody()
+              ..redirectHeaders = {
+                for (final MapEntry(:key, :value)
+                    in state.redirectHeaders!.entries)
+                  if (!_requestBodyHeaders.contains(key.toLowerCase()))
+                    key: value,
+              };
           }
 
           final newLocation = newLocationUrl!.toDartString();
@@ -960,60 +926,61 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
             ),
           );
 
-          if (state.hasRedirectData) {
-            final currentUrl = responseInfo.url!.toDartString(
-              releaseOriginal: true,
-            );
-            if (!_isSameOrigin(currentUrl, newLocation)) {
-              // Cronet copies caller-supplied headers across redirects when
-              // `followRedirect()` is called. Cancel this request and start a
-              // new one with sensitive headers removed.
-              state.priorReceivedByteCount += responseInfo.receivedByteCount;
-
-              if (state.engine._isClosed) {
-                final error = ClientException(
-                  'HTTP request failed. CronetEngine is already closed.',
-                  state.request.url,
-                );
-                state.markDone();
-                state.activeRequest.cancelAndRelease();
-                state.responseCompleter.completeError(error);
-                state.profile?.requestData.closeWithError(error.toString());
-                return;
-              }
-
-              try {
-                final nextRequest = state.buildCrossOriginRedirectRequest(
-                  newLocation,
-                );
-                superseded = true;
-                state.activeRequest.replace(nextRequest);
-                nextRequest.start();
-              } catch (e, st) {
-                final ClientException error;
-                if (e is JThrowable) {
-                  final message = e.message;
-                  e.release();
-                  error = ClientException(message, state.request.url);
-                } else if (e is ClientException) {
-                  error = e;
-                } else {
-                  error = ClientException(e.toString(), state.request.url);
-                }
-                state.markDone();
-                if (superseded) {
-                  state.activeRequest.release();
-                } else {
-                  state.activeRequest.cancelAndRelease();
-                }
-                state.responseCompleter.completeError(error, st);
-                state.profile?.requestData.closeWithError(error.toString());
-              }
-              return;
-            }
+          final currentUrl = responseInfo.url!.toDartString(
+            releaseOriginal: true,
+          );
+          if (!_isSameOrigin(currentUrl, newLocation)) {
+            state.redirectHeaders = {
+              for (final MapEntry(:key, :value)
+                  in state.redirectHeaders!.entries)
+                if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()) &&
+                    key.toLowerCase() != 'host')
+                  key: value,
+            };
           }
 
-          urlRequest!.followRedirect();
+          state.priorReceivedByteCount += responseInfo.receivedByteCount;
+
+          if (state.engine._isClosed) {
+            final error = ClientException(
+              'HTTP request failed. CronetEngine is already closed.',
+              state.request.url,
+            );
+            state.markDone();
+            state.activeRequest.cancelAndRelease();
+            state.responseCompleter.completeError(error);
+            state.profile?.requestData.closeWithError(error.toString());
+            return;
+          }
+
+          // Cancel this request and start a new one instead of calling
+          // `followRedirect()`, because Cronet copies caller-supplied headers
+          // (including sensitive ones) across redirects.
+          try {
+            final nextRequest = _buildUrlRequest(newLocation, state);
+            superseded = true;
+            state.activeRequest.replace(nextRequest);
+            nextRequest.start();
+          } catch (e, st) {
+            final ClientException error;
+            if (e is JThrowable) {
+              final message = e.message;
+              e.release();
+              error = ClientException(message, state.request.url);
+            } else if (e is ClientException) {
+              error = e;
+            } else {
+              error = ClientException(e.toString(), state.request.url);
+            }
+            state.markDone();
+            if (superseded) {
+              state.activeRequest.release();
+            } else {
+              state.activeRequest.cancelAndRelease();
+            }
+            state.responseCompleter.completeError(error, st);
+            state.profile?.requestData.closeWithError(error.toString());
+          }
         });
       },
       onReadCompleted$async: true,
@@ -1246,30 +1213,19 @@ class CronetClient extends BaseClient {
       responseCompleter: responseCompleter,
       profile: profile,
       activeRequest: activeRequest,
-      method: request.method,
+      redirectBody: _createBodyBuffer(body, request.url),
     );
-    final bodyBuffer = _createBodyBuffer(body, request.url);
     try {
-      final cronetRequest = _buildUrlRequest(
-        request.url.toString(),
-        request.method,
-        request.headers,
-        bodyBuffer,
-        state,
-      );
+      final cronetRequest = _buildUrlRequest(request.url.toString(), state);
+      if (!request.followRedirects || request.maxRedirects <= 0) {
+        state.clearRedirectData();
+      }
       activeRequest.attach(cronetRequest);
       cronetRequest.start();
     } catch (_) {
-      bodyBuffer?.release();
+      state.markDone();
       activeRequest.release();
       rethrow;
-    }
-    if (request.followRedirects &&
-        request.maxRedirects > 0 &&
-        _hasSensitiveRedirectHeaders(request.headers)) {
-      state.retainForRedirect(Map.of(request.headers), bodyBuffer);
-    } else {
-      bodyBuffer?.release();
     }
     if (request case Abortable(:final abortTrigger?)) {
       unawaited(abortTrigger.whenComplete(activeRequest.abort));
