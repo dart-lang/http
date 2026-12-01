@@ -588,14 +588,21 @@ final class _RequestState {
 
   int numRedirects = 0;
   int priorReceivedByteCount = 0;
-  bool done = false;
+  bool _done = false;
+
+  bool get done => _done;
 
   String method;
 
   /// Non-null only while the active request carries headers listed in
   /// [_sensitiveRedirectHeaders] and may still follow a redirect.
   Map<String, String>? headers;
-  Uint8List? body;
+
+  /// Direct buffer backing the request body, retained only alongside [headers]
+  /// so a cross-origin redirect replacement can reuse it via
+  /// `UploadDataProviders.create` (which slices the buffer without modifying
+  /// its position or limit) instead of retaining a duplicate Dart [Uint8List].
+  JByteBuffer? body;
 
   _RequestState({
     required this.engine,
@@ -608,23 +615,53 @@ final class _RequestState {
     required this.body,
   });
 
-  void clearRedirectData() {
-    headers = null;
+  void clearBody() {
+    body?.release();
     body = null;
   }
 
+  JByteBuffer? takeBody() {
+    final buffer = body;
+    body = null;
+    return buffer;
+  }
+
+  void clearRedirectData() {
+    headers = null;
+    clearBody();
+  }
+
   void markDone() {
-    done = true;
+    _done = true;
     clearRedirectData();
   }
 }
 
+JByteBuffer? _createBodyBuffer(Uint8List body, Uri requestUrl) {
+  if (body.isEmpty) return null;
+  try {
+    return body.toJByteBuffer();
+  } on JThrowable catch (e) {
+    // There are no unit tests for this code. You can verify this behavior
+    // manually by incrementally increasing the amount of body data in
+    // `CronetClient.post` until you get this exception.
+    if (e.message.contains('java.lang.OutOfMemoryError:')) {
+      final message = e.message;
+      e.release();
+      throw ClientException(
+        'Not enough memory for request body: $message',
+        requestUrl,
+      );
+    }
+    rethrow;
+  }
+}
+
 jb.UrlRequest _buildUrlRequest(
-  CronetEngine engine,
   String url,
   String method,
   Map<String, String> headers,
-  Uint8List? body,
+  JByteBuffer? body,
   _RequestState state,
 ) => using((arena) {
   final jUrl = url.toJString()..releasedBy(arena);
@@ -632,16 +669,15 @@ jb.UrlRequest _buildUrlRequest(
   final callbacks = _urlRequestCallbacks(state, arena)..releasedBy(arena);
   final callbackProxy = jb.UrlRequestCallbackProxy(callbacks)
     ..releasedBy(arena);
-  final builder = engine._engine.newUrlRequestBuilder(
+  final builder = state.engine._engine.newUrlRequestBuilder(
     jUrl,
     callbackProxy,
     CronetClient._executor as jb.Executor,
   )!..releasedBy(arena);
   builder.setHttpMethod(jMethod)?.release();
 
-  final hasBody = body != null && body.isNotEmpty;
   var requestHeaders = headers;
-  if (hasBody &&
+  if (body != null &&
       !requestHeaders.keys.any((h) => h.toLowerCase() == 'content-type')) {
     // Cronet requires that requests containing upload data set a
     // 'Content-Type' header.
@@ -659,26 +695,8 @@ jb.UrlRequest _buildUrlRequest(
         ?.release(),
   );
 
-  if (hasBody) {
-    final JByteBuffer data;
-    try {
-      data = body.toJByteBuffer()..releasedBy(arena);
-    } on JThrowable catch (e) {
-      // There are no unit tests for this code. You can verify this behavior
-      // manually by incrementally increasing the amount of body data in
-      // `CronetClient.post` until you get this exception.
-      if (e.message.contains('java.lang.OutOfMemoryError:')) {
-        final message = e.message;
-        e.release();
-        throw ClientException(
-          'Not enough memory for request body: $message',
-          state.request.url,
-        );
-      }
-      rethrow;
-    }
-
-    final uploadDataProvider = jb.UploadDataProviders.create$2(data)!
+  if (body != null) {
+    final uploadDataProvider = jb.UploadDataProviders.create$2(body)!
       ..releasedBy(arena);
     builder
         .setUploadDataProvider(
@@ -756,7 +774,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
                 'Invalid content-length header [$contentLengthHeader].',
                 state.request.url,
               );
-              state.done = true;
+              state.markDone();
               state.activeRequest.cancelAndRelease();
               state.responseCompleter.completeError(error);
               state.profile?.requestData.closeWithError(error.toString());
@@ -769,7 +787,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
               // The user did `response.stream.cancel()`. We can just pretend
               // that the response completed normally.
               if (state.done) return;
-              state.done = true;
+              state.markDone();
               state.activeRequest.cancelAndRelease();
               responseStream!.sink.close();
               jByteBufferView = null;
@@ -887,7 +905,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           if (changeToGet) {
             state
               ..method = 'GET'
-              ..body = null;
+              ..clearBody();
             if (state.headers case final headers?) {
               state.headers = {
                 for (final MapEntry(:key, :value) in headers.entries)
@@ -920,7 +938,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
                       key.toLowerCase() != 'host')
                     key: value,
               };
-              final nextBody = state.body;
+              final nextBody = state.takeBody()?..releasedBy(arena);
               state
                 ..priorReceivedByteCount += responseInfo.receivedByteCount
                 ..clearRedirectData();
@@ -930,7 +948,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
                   'HTTP request failed. CronetEngine is already closed.',
                   state.request.url,
                 );
-                state.done = true;
+                state.markDone();
                 state.activeRequest.cancelAndRelease();
                 state.responseCompleter.completeError(error);
                 state.profile?.requestData.closeWithError(error.toString());
@@ -939,7 +957,6 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
 
               try {
                 final nextRequest = _buildUrlRequest(
-                  state.engine,
                   newLocation,
                   state.method,
                   filteredHeaders,
@@ -960,7 +977,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
                 } else {
                   error = ClientException(e.toString(), state.request.url);
                 }
-                state.done = true;
+                state.markDone();
                 if (superseded) {
                   state.activeRequest.release();
                 } else {
@@ -1204,6 +1221,7 @@ class CronetClient extends BaseClient {
         request.followRedirects &&
         request.maxRedirects > 0 &&
         _hasSensitiveRedirectHeaders(request.headers);
+    final bodyBuffer = _createBodyBuffer(body, request.url);
     final state = _RequestState(
       engine: engine,
       request: request,
@@ -1212,24 +1230,26 @@ class CronetClient extends BaseClient {
       activeRequest: activeRequest,
       method: request.method,
       headers: retainForRedirect ? Map.of(request.headers) : null,
-      body: retainForRedirect && body.isNotEmpty ? body : null,
+      body: retainForRedirect ? bodyBuffer : null,
     );
-    final cronetRequest = _buildUrlRequest(
-      engine,
-      request.url.toString(),
-      request.method,
-      request.headers,
-      body,
-      state,
-    );
-
-    activeRequest.attach(cronetRequest);
     try {
+      final cronetRequest = _buildUrlRequest(
+        request.url.toString(),
+        request.method,
+        request.headers,
+        bodyBuffer,
+        state,
+      );
+      activeRequest.attach(cronetRequest);
       cronetRequest.start();
     } catch (_) {
       state.clearRedirectData();
       activeRequest.release();
       rethrow;
+    } finally {
+      if (!retainForRedirect) {
+        bodyBuffer?.release();
+      }
     }
     if (request case Abortable(:final abortTrigger?)) {
       unawaited(abortTrigger.whenComplete(activeRequest.abort));

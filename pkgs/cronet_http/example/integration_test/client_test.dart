@@ -245,6 +245,7 @@ Future<void> testCronetExceptions() async {
 Future<void> testCrossOriginRedirects() async {
   group('cross-origin redirects', () {
     test('strips proxy-authorization and cookie2 headers', () async {
+      late Map<String, List<String>> sourceHeaders;
       late Map<String, List<String>> targetHeaders;
       final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
         ..listen((request) async {
@@ -258,6 +259,8 @@ Future<void> testCrossOriginRedirects() async {
       final server1 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
         ..listen((request) async {
           await request.drain<void>();
+          sourceHeaders = {};
+          request.headers.forEach((k, v) => sourceHeaders[k] = v);
           await request.response.redirect(
             Uri.http('127.0.0.1:${server2.port}', '/'),
           );
@@ -275,6 +278,9 @@ Future<void> testCrossOriginRedirects() async {
       await response.stream.drain<void>();
 
       expect(response.statusCode, 200);
+      expect(sourceHeaders, containsPair('hello', ['world']));
+      expect(sourceHeaders, containsPair('proxy-authorization', ['secret']));
+      expect(sourceHeaders, containsPair('cookie2', ['foo=bar']));
       expect(targetHeaders, containsPair('hello', ['world']));
       expect(targetHeaders, isNot(contains('proxy-authorization')));
       expect(targetHeaders, isNot(contains('cookie2')));
@@ -338,6 +344,53 @@ Future<void> testCrossOriginRedirects() async {
       },
     );
 
+    test('enforces maxRedirects across cross-origin redirect', () async {
+      var doneCalled = false;
+      late final HttpServer server1;
+      final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          await request.drain<void>();
+          await request.response.redirect(
+            Uri.http('localhost:${server1.port}', '/done'),
+          );
+        });
+      addTearDown(server2.close);
+
+      server1 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          await request.drain<void>();
+          if (request.uri.path == '/done') {
+            doneCalled = true;
+            await request.response.close();
+          } else {
+            await request.response.redirect(
+              Uri.http('127.0.0.1:${server2.port}', '/'),
+            );
+          }
+        });
+      addTearDown(server1.close);
+
+      final client = CronetClient.defaultCronetEngine();
+      addTearDown(client.close);
+
+      final request = Request('GET', Uri.http('localhost:${server1.port}', '/'))
+        ..followRedirects = true
+        ..maxRedirects = 1
+        ..headers['authorization'] = 'secret';
+
+      await expectLater(
+        client.send(request),
+        throwsA(
+          isA<ClientException>().having(
+            (e) => e.message,
+            'message',
+            'Redirect limit exceeded',
+          ),
+        ),
+      );
+      expect(doneCalled, isFalse);
+    });
+
     test('abort after cross-origin redirect', () async {
       final server2Received = Completer<void>();
       final releaseServer2 = Completer<void>();
@@ -381,6 +434,73 @@ Future<void> testCrossOriginRedirects() async {
         responseFuture,
         throwsA(isA<RequestAbortedException>()),
       );
+    });
+
+    test('abort before queued cross-origin redirect callback', () async {
+      var server2Called = false;
+      final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          server2Called = true;
+          await request.drain<void>();
+          await request.response.close();
+        });
+      addTearDown(server2.close);
+
+      final abortCompleter = Completer<void>();
+      final sockets = <RawSocket>[];
+      addTearDown(() => Future.wait(sockets.map((s) => s.close())));
+
+      final server1 = await RawServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(server1.close);
+      server1.listen((socket) {
+        sockets.add(socket);
+        final received = StringBuffer();
+        var responded = false;
+        socket.listen((event) {
+          if (event == RawSocketEvent.read) {
+            final data = socket.read();
+            if (data == null || responded) return;
+            received.write(String.fromCharCodes(data));
+            if (!received.toString().contains('\r\n\r\n')) return;
+            responded = true;
+            final responseBytes =
+                'HTTP/1.1 302 Found\r\n'
+                        'Location: http://127.0.0.1:${server2.port}/\r\n'
+                        'Content-Length: 0\r\n'
+                        'Connection: close\r\n'
+                        '\r\n'
+                    .codeUnits;
+            final written = socket.write(responseBytes);
+            expect(written, responseBytes.length);
+            socket.shutdown(SocketDirection.send);
+            // Block the Dart isolate before yielding to the event loop so
+            // Cronet queues `onRedirectReceived` before the abort microtask
+            // runs.
+            sleep(const Duration(milliseconds: 100));
+            if (!abortCompleter.isCompleted) abortCompleter.complete();
+          } else if (event == RawSocketEvent.readClosed) {
+            unawaited(socket.close());
+          }
+        });
+      });
+
+      final client = CronetClient.defaultCronetEngine();
+      addTearDown(client.close);
+
+      final request = AbortableRequest(
+        'GET',
+        Uri.http('localhost:${server1.port}', '/'),
+        abortTrigger: abortCompleter.future,
+      )..headers['authorization'] = 'secret';
+
+      await expectLater(
+        client.send(request),
+        throwsA(isA<RequestAbortedException>()),
+      );
+      expect(server2Called, isFalse);
     });
   });
 }

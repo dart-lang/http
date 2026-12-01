@@ -2,7 +2,10 @@
 
 * Improve download performance by increasing the read buffer size.
 * Strip sensitive request headers (`Authorization`, `Cookie`, `Cookie2`,
-  `Proxy-Authorization`) on cross-origin redirects.
+  `Proxy-Authorization`) on cross-origin redirects (when the scheme, host, or
+  port changes, including `http` to `https` and subdomain redirects).
+* Record the redirected HTTP method in `HttpProfileRedirectData` instead of
+  always recording `'GET'`.
 
 ## 1.10.2
 
