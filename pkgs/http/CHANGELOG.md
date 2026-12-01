@@ -37,6 +37,8 @@
   final response = await client.send(request);
   await response.stream.drain<void>();
   ```
+* Fix a bug in `IOClient` where `BaseResponseWithUrl.url` was a bare relative
+  `Uri` after a relative redirect.
 
 ## 1.6.0
 
