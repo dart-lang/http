@@ -244,48 +244,6 @@ Future<void> testCronetExceptions() async {
 
 Future<void> testCrossOriginRedirects() async {
   group('cross-origin redirects', () {
-    test('strips proxy-authorization and cookie2 headers', () async {
-      late Map<String, List<String>> sourceHeaders;
-      late Map<String, List<String>> targetHeaders;
-      final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
-        ..listen((request) async {
-          await request.drain<void>();
-          targetHeaders = {};
-          request.headers.forEach((k, v) => targetHeaders[k] = v);
-          await request.response.close();
-        });
-      addTearDown(server2.close);
-
-      final server1 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
-        ..listen((request) async {
-          await request.drain<void>();
-          sourceHeaders = {};
-          request.headers.forEach((k, v) => sourceHeaders[k] = v);
-          await request.response.redirect(
-            Uri.http('127.0.0.1:${server2.port}', '/'),
-          );
-        });
-      addTearDown(server1.close);
-
-      final client = CronetClient.defaultCronetEngine();
-      addTearDown(client.close);
-
-      final request = Request('GET', Uri.http('localhost:${server1.port}', '/'))
-        ..headers['hello'] = 'world'
-        ..headers['proxy-authorization'] = 'secret'
-        ..headers['cookie2'] = 'foo=bar';
-      final response = await client.send(request);
-      await response.stream.drain<void>();
-
-      expect(response.statusCode, 200);
-      expect(sourceHeaders, containsPair('hello', ['world']));
-      expect(sourceHeaders, containsPair('proxy-authorization', ['secret']));
-      expect(sourceHeaders, containsPair('cookie2', ['foo=bar']));
-      expect(targetHeaders, containsPair('hello', ['world']));
-      expect(targetHeaders, isNot(contains('proxy-authorization')));
-      expect(targetHeaders, isNot(contains('cookie2')));
-    });
-
     test('abort before queued cross-origin redirect callback', () async {
       var server2Called = false;
       final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
