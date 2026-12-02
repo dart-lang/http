@@ -906,12 +906,9 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
             state
               ..method = 'GET'
               ..releaseBody()
-              ..redirectHeaders = {
-                for (final MapEntry(:key, :value)
-                    in state.redirectHeaders.entries)
-                  if (!_requestBodyHeaders.contains(key.toLowerCase()))
-                    key: value,
-              };
+              ..redirectHeaders.removeWhere(
+                (key, _) => _requestBodyHeaders.contains(key.toLowerCase()),
+              );
           }
 
           final newLocation = newLocationUrl!.toDartString();
@@ -919,12 +916,9 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
             releaseOriginal: true,
           );
           if (!_isSameOrigin(currentUrl, newLocation)) {
-            state.redirectHeaders = {
-              for (final MapEntry(:key, :value)
-                  in state.redirectHeaders.entries)
-                if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()))
-                  key: value,
-            };
+            state.redirectHeaders.removeWhere(
+              (key, _) => _sensitiveRedirectHeaders.contains(key.toLowerCase()),
+            );
           }
 
           state.priorReceivedByteCount += responseInfo.receivedByteCount;
