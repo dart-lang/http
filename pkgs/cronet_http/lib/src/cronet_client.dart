@@ -600,20 +600,17 @@ final class _RequestState {
 
   int numRedirects = 0;
   int priorReceivedByteCount = 0;
-  bool _done = false;
-
-  bool get done => _done;
-
   String method;
 
-  /// Headers for the next request, updated as redirects change the method or
-  /// cross origins.
+  bool _done = false;
+  bool get done => _done;
+
+  /// Headers for the next request, which will be filtered to remove sensitive
+  /// headers after the first cross-origin redirect.
   Map<String, String> redirectHeaders;
 
   /// Direct buffer backing the request body. Retained until redirects can no
-  /// longer occur so redirect requests can reuse it via
-  /// `UploadDataProviders.create` (which slices the buffer without modifying
-  /// its position or limit) instead of retaining a duplicate Dart [Uint8List].
+  /// longer occur so redirect requests can reuse it.
   JByteBuffer? _redirectBody;
 
   JByteBuffer? get redirectBody => _redirectBody;
