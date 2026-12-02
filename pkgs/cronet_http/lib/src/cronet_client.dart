@@ -519,6 +519,11 @@ const _requestBodyHeaders = {
   'content-type',
 };
 
+/// Whether [toUrl] (resolved relative to [fromUrl]) has the same origin as
+/// [fromUrl].
+///
+/// See [RFC 9110, 4.3.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.3.1)
+/// and [RFC 6454, 4–5](https://www.rfc-editor.org/rfc/rfc6454.html#section-4).
 bool _isSameOrigin(String fromUrl, String toUrl) {
   final from = Uri.tryParse(fromUrl);
   final to = Uri.tryParse(toUrl);
@@ -609,8 +614,8 @@ final class _RequestState {
   /// headers after the first cross-origin redirect.
   Map<String, String> redirectHeaders;
 
-  /// Direct buffer backing the request body. Retained until redirects can no
-  /// longer occur so redirect requests can reuse it.
+  /// Direct buffer backing the request body. Retained until a redirect
+  /// containing a body can no longer occur.
   JByteBuffer? _redirectBody;
 
   JByteBuffer? get redirectBody => _redirectBody;
