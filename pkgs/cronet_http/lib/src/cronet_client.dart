@@ -220,6 +220,53 @@ class CronetStreamedResponse extends _StreamedResponseWithUrl {
 /// The type of caching to use when making HTTP requests.
 enum CacheMode { disabled, memory, diskNoHttp, disk }
 
+/// A set of public key pins for a host, used by [CronetEngine.build].
+///
+/// A connection to [host] is only allowed if at least one certificate in its
+/// verified chain has a Subject Public Key Info whose SHA-256 hash is in
+/// [pinsSha256].
+///
+/// See [`CronetEngine.Builder.addPublicKeyPins`][1].
+///
+/// [1]: https://developer.android.com/develop/connectivity/cronet/reference/org/chromium/net/CronetEngine.Builder#addPublicKeyPins(java.lang.String,java.util.Set%3Cbyte[]%3E,boolean,java.util.Date)
+class PublicKeyPins {
+  /// The host that the pins apply to, e.g. `'example.com'`.
+  final String host;
+
+  /// The SHA-256 hashes of the accepted Subject Public Key Infos.
+  ///
+  /// Each hash must be exactly 32 bytes long. Include at least one backup pin
+  /// so that a key rotation does not lock the app out of [host].
+  final List<Uint8List> pinsSha256;
+
+  /// Whether the pins also apply to all subdomains of [host].
+  final bool includeSubdomains;
+
+  /// When the pins expire. After this time, the pins are no longer enforced.
+  final DateTime expirationDate;
+
+  const PublicKeyPins({
+    required this.host,
+    required this.pinsSha256,
+    this.includeSubdomains = false,
+    required this.expirationDate,
+  });
+}
+
+/// The `java.util.Date` class, used for the pins' expiration date.
+///
+/// `java.util.Date` is only a stub in the generated bindings, so it is
+/// constructed through its `Date(long)` constructor directly.
+final _dateClass = JClass.forName('java/util/Date');
+final _dateFromMillis = _dateClass.constructorId('(J)V');
+
+/// Creates a `java.util.Date` for [dateTime].
+///
+/// The returned object must be released after use.
+jb.Date _javaDate(DateTime dateTime) =>
+    _dateFromMillis.call<JObject>(_dateClass, [dateTime.millisecondsSinceEpoch])
+        as jb.Date;
+
 /// An environment that can be used to make HTTP requests.
 class CronetEngine {
   late final jb.CronetEngine _engine;
@@ -248,7 +295,18 @@ class CronetEngine {
   /// app from communicating with the pinned hosts. E.g., a user may want to
   /// send all traffic through an SSL enabled proxy by changing the device
   /// proxy settings and adding the proxy certificate to the list of local
-  /// trust anchor.
+  /// trust anchor. Cronet enables the bypass by default, so [publicKeyPins]
+  /// are not enforced for connections that chain to a user-installed CA.
+  ///
+  /// [publicKeyPins] restricts which public keys each listed host may present.
+  /// A request to a pinned host fails with a [CronetException] unless a
+  /// certificate in the verified chain has a public key whose SHA-256 hash is
+  /// in that host's [PublicKeyPins.pinsSha256]. Each hash must be 32 bytes, or
+  /// an [ArgumentError] is thrown. Pins are not checked for connections that
+  /// chain to a user-installed CA while
+  /// [enablePublicKeyPinningBypassForLocalTrustAnchors] is `true` (the
+  /// default), so set it to `false` when the pins must hold on devices where
+  /// the user can add CAs, e.g. to block an intercepting proxy.
   ///
   /// [enableQuic] controls whether the [QUIC](https://www.chromium.org/quic/)
   /// protocol can be used.
@@ -315,7 +373,22 @@ class CronetEngine {
     bool? useStaleOnNameNotResolved,
     bool? allowCrossNetworkUsage,
     Duration? maxStaleDnsExpiredDelay,
+    List<PublicKeyPins>? publicKeyPins,
   }) {
+    if (publicKeyPins != null) {
+      for (final pins in publicKeyPins) {
+        for (final pin in pins.pinsSha256) {
+          if (pin.length != 32) {
+            throw ArgumentError.value(
+              pins.pinsSha256,
+              'publicKeyPins',
+              'each pin for ${pins.host} must be a 32 byte SHA-256 hash, '
+                  'got ${pin.length} bytes',
+            );
+          }
+        }
+      }
+    }
     try {
       return using((arena) {
         final builder = jb.CronetEngine$Builder(
@@ -354,6 +427,26 @@ class CronetEngine {
 
         if (enableQuic != null) {
           builder.enableQuic(enableQuic)?.release();
+        }
+
+        if (publicKeyPins != null) {
+          for (final pins in publicKeyPins) {
+            final pinsSha256 =
+                pins.pinsSha256
+                    .map((pin) => JByteArray.of(pin)..releasedBy(arena))
+                    .toJSet()
+                  ..releasedBy(arena);
+            final expirationDate = _javaDate(pins.expirationDate)
+              ..releasedBy(arena);
+            builder
+                .addPublicKeyPins(
+                  pins.host.toJString()..releasedBy(arena),
+                  pinsSha256,
+                  pins.includeSubdomains,
+                  expirationDate,
+                )
+                ?.release();
+          }
         }
 
         if (userAgent != null) {

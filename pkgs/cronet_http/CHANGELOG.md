@@ -1,5 +1,8 @@
-## 1.10.3-wip
+## 1.11.0-wip
 
+* Add `publicKeyPins` to `CronetEngine.build`, backed by Cronet's
+  `CronetEngine.Builder.addPublicKeyPins`, and the `PublicKeyPins` class that
+  describes the pins for one host.
 * Improve download performance by increasing the read buffer size.
 
 ## 1.10.2
