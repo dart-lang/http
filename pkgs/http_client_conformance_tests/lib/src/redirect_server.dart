@@ -28,9 +28,12 @@ import 'package:stream_channel/stream_channel.dart';
 /// | `/cross-host-303`  | `303` -> `http://127.0.0.1:<server2.port>/`      |
 /// | `/cross-host-307`  | `307` -> `http://127.0.0.1:<server2.port>/`      |
 /// | `/cross-host-308`  | `308` -> `http://127.0.0.1:<server2.port>/`      |
+/// | `/cross-host-hang` | `302` -> `http://127.0.0.1:<server2.port>/hang`  |
 /// | `/cross-ping`      | `302` -> `http://127.0.0.1:<server2.port>/pong`  |
 /// | `/cookie-ping`     | `/cross-ping` + `Set-Cookie`, to `/cookie-pong`  |
 /// | `/relative`        | `302` -> `/`                                     |
+/// | `/same-origin-302` | `302` -> `/cross-host-307`                       |
+/// | `/same-origin-303` | `303` -> `/cross-host-307`                       |
 /// | `/scheme-relative` | `302` -> `//127.0.0.1:<server1.port>/`           |
 /// | `/loop`            | `302` -> `http://localhost:<server1.port>/loop`  |
 /// | `/<n>` (n>1)       | `302` -> `http://localhost:<server1.port>/<n-1>` |
@@ -43,11 +46,13 @@ import 'package:stream_channel/stream_channel.dart';
 /// | :----------------- | :----------------------------------------------- |
 /// | `/pong`            | `302` -> `http://localhost:<server1.port>/`      |
 /// | `/cookie-pong`     | `/pong` + `Set-Cookie`                           |
+/// | `/hang`            | waits until shutdown, then `200 OK`              |
 /// | `/`                | `200 OK`                                         |
 ///
 /// `/cookie-ping` sets the cookie `localhost-cookie=secret` and `/cookie-pong`
 /// sets the cookie `loopback-cookie=secret`.
 void hybridMain(StreamChannel<Object?> channel) async {
+  final shutdown = Completer<void>();
   late HttpServer server1;
   late HttpServer server2;
 
@@ -101,6 +106,9 @@ void hybridMain(StreamChannel<Object?> channel) async {
             unawaited(request.response.redirect(
                 Uri.http('127.0.0.1:${server2.port}', '/'),
                 status: HttpStatus.permanentRedirect));
+          case 'cross-host-hang':
+            unawaited(request.response
+                .redirect(Uri.http('127.0.0.1:${server2.port}', '/hang')));
           case 'cross-ping':
             unawaited(request.response
                 .redirect(Uri.http('127.0.0.1:${server2.port}', '/pong')));
@@ -113,6 +121,16 @@ void hybridMain(StreamChannel<Object?> channel) async {
             request.response
               ..statusCode = HttpStatus.found
               ..headers.set('location', '/');
+            unawaited(request.response.close());
+          case 'same-origin-302':
+            request.response
+              ..statusCode = HttpStatus.found
+              ..headers.set('location', '/cross-host-307');
+            unawaited(request.response.close());
+          case 'same-origin-303':
+            request.response
+              ..statusCode = HttpStatus.seeOther
+              ..headers.set('location', '/cross-host-307');
             unawaited(request.response.close());
           case 'scheme-relative':
             request.response
@@ -160,6 +178,9 @@ void hybridMain(StreamChannel<Object?> channel) async {
         request.response.headers.add('set-cookie', 'loopback-cookie=secret');
         unawaited(request.response
             .redirect(Uri.http('localhost:${server1.port}', '/')));
+      } else if (request.requestedUri.pathSegments.last == 'hang') {
+        await shutdown.future;
+        request.response.close().ignore();
       } else {
         request.response.statusCode = HttpStatus.notFound;
         unawaited(request.response.close());
@@ -170,6 +191,7 @@ void hybridMain(StreamChannel<Object?> channel) async {
   channel.sink.add(server2.port);
   await channel
       .stream.first; // Any writes indicates that the server should exit.
-  unawaited(server1.close());
-  unawaited(server2.close());
+  shutdown.complete();
+  unawaited(server1.close(force: true));
+  unawaited(server2.close(force: true));
 }
