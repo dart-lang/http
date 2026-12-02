@@ -913,14 +913,6 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           }
 
           final newLocation = newLocationUrl!.toDartString();
-          state.profile?.responseData.addRedirect(
-            HttpProfileRedirectData(
-              statusCode: statusCode,
-              method: state.method,
-              location: newLocation,
-            ),
-          );
-
           final currentUrl = responseInfo.url!.toDartString(
             releaseOriginal: true,
           );
@@ -928,8 +920,7 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
             state.redirectHeaders = {
               for (final MapEntry(:key, :value)
                   in state.redirectHeaders.entries)
-                if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()) &&
-                    key.toLowerCase() != 'host')
+                if (!_sensitiveRedirectHeaders.contains(key.toLowerCase()))
                   key: value,
             };
           }
@@ -975,7 +966,16 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
             }
             state.responseCompleter.completeError(error, st);
             state.profile?.requestData.closeWithError(error.toString());
+            return;
           }
+
+          state.profile?.responseData.addRedirect(
+            HttpProfileRedirectData(
+              statusCode: statusCode,
+              method: state.method,
+              location: newLocation,
+            ),
+          );
         });
       },
       onReadCompleted$async: true,
