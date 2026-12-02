@@ -523,7 +523,7 @@ const _requestBodyHeaders = {
 /// [fromUrl].
 ///
 /// See [RFC 9110, 4.3.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.3.1)
-/// and [RFC 6454, 4–5](https://www.rfc-editor.org/rfc/rfc6454.html#section-4).
+/// See [RFC 6454, 4–5](https://www.rfc-editor.org/rfc/rfc6454.html#section-4)
 bool _isSameOrigin(String fromUrl, String toUrl) {
   final from = Uri.tryParse(fromUrl);
   final to = Uri.tryParse(toUrl);
