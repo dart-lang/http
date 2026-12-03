@@ -16,8 +16,18 @@
   making HTTPS requests on some Android versions.
 - Send close code `1000` instead of abruptly canceling the connection when
   `OkHttpWebSocket.close()` is called without a close code.
+<<<<<<< Updated upstream
 - Report close code `1007` when a received WebSocket close reason contains
   `U+FFFD` (indicating malformed UTF-8).
+=======
+- Resolve relative and scheme-relative `Location` headers on redirects, update
+  the request method and drop body headers on `301`/`302`/`303` redirects per
+  RFC 9110, and strip sensitive headers (`Authorization`,
+  `Proxy-Authorization`, `Cookie`, `Cookie2`, and `Host`) on cross-origin
+  redirects.
+- Record the resolved redirect URL and redirected HTTP method in
+  `HttpProfileRedirectData`.
+>>>>>>> Stashed changes
 
 ## 0.1.0
 

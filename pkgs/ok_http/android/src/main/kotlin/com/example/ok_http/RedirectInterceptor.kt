@@ -48,16 +48,64 @@ class RedirectInterceptor {
                 var redirectCount = 0
 
                 while (response.isRedirect && followRedirects) {
+                    val location = response.header("Location") ?: break
+                    // Don't follow redirects to unsupported or invalid URLs.
+                    val newUrl = req.url.resolve(location) ?: break
+
                     if (redirectCount >= maxRedirects) {
+                        response.close()
                         throw IOException("Redirect limit exceeded")
                     }
 
-                    val location = response.header("location") ?: break
+                    val builder = req.newBuilder().url(newUrl)
+                    val code = response.code
+                    val method = req.method
+                    // 303 redirects non-GET/HEAD requests to GET; 301 and 302
+                    // redirect POST to GET.
+                    // See RFC 9110, 15.4.2-15.4.4:
+                    // https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4.2
+                    if ((code == 303 && method != "GET" && method != "HEAD") ||
+                        ((code == 301 || code == 302) && method == "POST")
+                    ) {
+                        builder.method("GET", null)
+                        // Remove request body headers when dropping the request
+                        // body.
+                        // See RFC 9110, 15.4:
+                        // https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4-6.5
+                        builder.removeHeader("Transfer-Encoding")
+                        builder.removeHeader("Content-Length")
+                        builder.removeHeader("Content-Type")
+                        builder.removeHeader("Content-Encoding")
+                        builder.removeHeader("Content-Language")
+                        builder.removeHeader("Content-Location")
+                    }
 
-                    redirectCallback.onRedirectReceived(response, location)
+                    // Strip sensitive headers and Host when redirecting across
+                    // origins.
+                    // See RFC 9110, 4.3.1:
+                    // https://www.rfc-editor.org/rfc/rfc9110.html#section-4.3.1
+                    // See RFC 9110, 15.4:
+                    // https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4-6.3
+                    // See RFC 6454, 4-5:
+                    // https://www.rfc-editor.org/rfc/rfc6454.html#section-4
+                    if (newUrl.scheme != req.url.scheme ||
+                        newUrl.host != req.url.host ||
+                        newUrl.port != req.url.port
+                    ) {
+                        builder.removeHeader("Authorization")
+                        builder.removeHeader("Proxy-Authorization")
+                        builder.removeHeader("Cookie")
+                        builder.removeHeader("Cookie2")
+                        builder.removeHeader("Host")
+                    }
 
-                    req = req.newBuilder().url(location).build()
-                    response.close()
+                    try {
+                        redirectCallback.onRedirectReceived(response, newUrl.toString())
+                    } finally {
+                        response.close()
+                    }
+
+                    req = builder.build()
                     response = chain.proceed(req)
                     redirectCount++
                 }

@@ -230,22 +230,24 @@ void testRedirect(Client Function() clientFactory,
       //   MUST drop headers with security implications.
       // - if a redirect changes ports then it MUST drop headers with security
       //   implications, except for cookies which MAY be dropped
+      // - an explicit `Host` header MUST be updated to the redirect target
       // - headers with no security implications MUST NOT be dropped during
       //   redirect
 
-      for (final (authorization, cookie, proxyAuthorization) in [
-        ('authorization', 'cookie', 'proxy-authorization'),
-        ('Authorization', 'Cookie', 'Proxy-Authorization'),
-        ('AUTHORIZATION', 'COOKIE', 'PROXY-AUTHORIZATION'),
+      for (final (authorization, cookie, host, proxyAuthorization) in [
+        ('authorization', 'cookie', 'host', 'proxy-authorization'),
+        ('Authorization', 'Cookie', 'Host', 'Proxy-Authorization'),
+        ('AUTHORIZATION', 'COOKIE', 'HOST', 'PROXY-AUTHORIZATION'),
       ]) {
         test(
             'cross port redirect '
-            '($authorization, $cookie, $proxyAuthorization)', () async {
+            '($authorization, $cookie, $host, $proxyAuthorization)', () async {
           final request = Request('GET', Uri.http(localhost1, '/cross-port'))
             ..followRedirects = true
             ..maxRedirects = 1;
           request.headers['hello'] = 'world';
           request.headers[authorization] = 'anything';
+          request.headers[host] = localhost1;
           if (canSendCookieHeaders) {
             request.headers[cookie] = 'foo=bar';
           }
@@ -289,12 +291,13 @@ void testRedirect(Client Function() clientFactory,
 
         test(
             'cross host redirect '
-            '($authorization, $cookie, $proxyAuthorization)', () async {
+            '($authorization, $cookie, $host, $proxyAuthorization)', () async {
           final request = Request('GET', Uri.http(localhost1, '/cross-host'))
             ..followRedirects = true
             ..maxRedirects = 1;
           request.headers['hello'] = 'world';
           request.headers[authorization] = 'anything';
+          request.headers[host] = localhost1;
           if (canSendCookieHeaders) {
             request.headers[cookie] = 'foo=bar';
           }
@@ -335,12 +338,13 @@ void testRedirect(Client Function() clientFactory,
 
         test(
             'cross host and back '
-            '($authorization, $cookie, $proxyAuthorization)', () async {
+            '($authorization, $cookie, $host, $proxyAuthorization)', () async {
           final request = Request('GET', Uri.http(localhost1, '/cross-ping'))
             ..followRedirects = true
             ..maxRedirects = 2;
           request.headers['hello'] = 'world';
           request.headers[authorization] = 'anything';
+          request.headers[host] = localhost1;
           if (canSendCookieHeaders) {
             request.headers[cookie] = 'foo=bar';
           }
