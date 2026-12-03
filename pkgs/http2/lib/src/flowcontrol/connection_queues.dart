@@ -104,6 +104,11 @@ class ConnectionMessageQueueOut extends Object
   /// a `RST_STREAM` arriving before the `HEADERS` that open the stream is a
   /// connection error for the peer (RFC 9113 section 6.4: "RST_STREAM frames
   /// MUST NOT be sent for a stream in the "idle" state").
+  ///
+  /// Dropping the messages can unblock [dataBufferIndicator], whose listeners
+  /// run before this returns. The caller must have terminated the
+  /// [StreamMessageQueueOut] of the stream, so that it does not enqueue the
+  /// next [DataMessage] of the stream then.
   bool cancelStreamMessages(int streamId) {
     _messages.removeWhere((m) => m is DataMessage && m.streamId == streamId);
     _updateDataBufferIndicator();
