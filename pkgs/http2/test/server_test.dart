@@ -1187,6 +1187,280 @@ void main() {
           await sub.cancel();
         },
       );
+
+      serverTest(
+        'propagates connection backpressure to outgoing stream producers',
+        (
+          ServerTransportConnection server,
+          FrameWriter clientWriter,
+          StreamIterator<Frame> clientReader,
+          Future<Frame> Function() nextFrame,
+        ) async {
+          const totalChunks = 50;
+          const chunkSize = 16384;
+          var chunksProduced = 0;
+          var pausedCount = 0;
+
+          Future serverFun() async {
+            await for (final stream in server.incomingStreams) {
+              unawaited(stream.incomingMessages.drain<void>());
+              late final StreamController<StreamMessage> producer;
+              var pumping = false;
+              void pump() {
+                if (pumping || producer.isPaused) return;
+                if (chunksProduced >= totalChunks) {
+                  if (!producer.isClosed) unawaited(producer.close());
+                  return;
+                }
+                pumping = true;
+                chunksProduced++;
+                producer.add(
+                  DataStreamMessage(
+                    List<int>.filled(chunkSize, 0x42),
+                    endStream: chunksProduced == totalChunks,
+                  ),
+                );
+                Future.microtask(() {
+                  pumping = false;
+                  pump();
+                });
+              }
+
+              producer = StreamController<StreamMessage>(
+                onListen: () {
+                  producer.add(
+                    HeadersStreamMessage([Header.ascii(':status', '200')]),
+                  );
+                  pump();
+                },
+                onPause: () {
+                  pausedCount++;
+                },
+                onResume: pump,
+              );
+              await stream.outgoingMessages.addStream(producer.stream);
+              await stream.outgoingMessages.close();
+            }
+          }
+
+          Future clientFun() async {
+            try {
+              expect(await nextFrame(), isA<SettingsFrame>());
+              clientWriter.writeSettingsAckFrame();
+              // Grant a huge per-stream window so only the 65,535-byte
+              // connection window restrains the response (CVE-2019-9517).
+              clientWriter.writeSettingsFrame([
+                Setting(Setting.SETTINGS_INITIAL_WINDOW_SIZE, 0x7fffffff),
+              ]);
+              expect(await nextFrame(), isA<SettingsFrame>());
+
+              clientWriter.writeHeadersFrame(1, [
+                Header.ascii('a', 'b'),
+              ], endStream: true);
+              expect(await nextFrame(), isA<HeadersFrame>());
+
+              var received = 0;
+              while (received < 65535) {
+                final data = await nextFrame() as DataFrame;
+                received += data.bytes.length;
+              }
+              await pumpEventQueue();
+
+              // With the 65,535-byte connection window exhausted, the server's
+              // outgoing producer must have paused rather than buffering all 50
+              // chunks internally.
+              expect(pausedCount, greaterThan(0));
+              expect(chunksProduced, lessThan(10));
+
+              clientWriter.writeWindowUpdate(
+                totalChunks * chunkSize,
+                streamId: 0,
+              );
+              while (received < totalChunks * chunkSize) {
+                final data = await nextFrame() as DataFrame;
+                received += data.bytes.length;
+              }
+              expect(received, totalChunks * chunkSize);
+              final finished = server.finish();
+              expect(await nextFrame(), isA<GoawayFrame>());
+              expect(await clientReader.moveNext(), isFalse);
+              await finished;
+            } finally {
+              unawaited(server.terminate());
+            }
+          }
+
+          await Future.wait([serverFun(), clientFun()]);
+        },
+      );
+
+      serverTest('terminates a peer that does not read WINDOW_UPDATE replies', (
+        ServerTransportConnection server,
+        FrameWriter clientWriter,
+        StreamIterator<Frame> clientReader,
+        Future<Frame> Function() nextFrame,
+      ) async {
+        final queued = await expectTerminatedWhileNotReading(
+          server,
+          clientWriter,
+          clientReader,
+          nextFrame,
+          () {
+            // Each 1-byte DATA frame on open stream 1 triggers two
+            // WINDOW_UPDATE replies (stream 0 and stream 1).
+            for (var i = 0; i <= FrameWriter.maxQueuedReplyFrames ~/ 2; i++) {
+              clientWriter.writeDataFrame(1, const [1]);
+            }
+          },
+        );
+        expect(queued, hasLength(FrameWriter.maxQueuedReplyFrames));
+        expect(queued, everyElement(isA<WindowUpdateFrame>()));
+      });
+
+      serverTest('terminates a peer that does not read its replies when the '
+          'application terminates a stream, without throwing', (
+        ServerTransportConnection server,
+        FrameWriter clientWriter,
+        StreamIterator<Frame> clientReader,
+        Future<Frame> Function() nextFrame,
+      ) async {
+        expect(await nextFrame(), isA<SettingsFrame>());
+        clientWriter.writeSettingsAckFrame();
+        clientWriter.writeSettingsFrame([]);
+        expect(await nextFrame(), isA<SettingsFrame>());
+
+        final streams = StreamIterator(server.incomingStreams);
+        // The application does not listen to the messages of stream 1.
+        clientWriter.writeHeadersFrame(1, [
+          Header.ascii('a', 'b'),
+        ], endStream: false);
+        expect(await streams.moveNext(), isTrue);
+        final unread = streams.current;
+        // Stream 3 reports the error the connection is terminated with.
+        clientWriter.writeHeadersFrame(3, [
+          Header.ascii('a', 'b'),
+        ], endStream: false);
+        expect(await streams.moveNext(), isTrue);
+        Object? error;
+        streams.current.incomingMessages.listen(
+          null,
+          onError: (Object e) => error = e,
+        );
+
+        // The client does not call `nextFrame()` from here on. Its PINGs
+        // fill the queue of replies, and stream 1 holds a byte the
+        // application has not consumed.
+        for (var i = 0; i < FrameWriter.maxQueuedReplyFrames; i++) {
+          clientWriter.writePingFrame(i);
+        }
+        clientWriter.writeDataFrame(1, const [1]);
+        await pumpEventQueue();
+        expect(error, isNull);
+
+        // Terminating the stream gives that byte back to the connection
+        // window, with a WINDOW_UPDATE there is no room for any more.
+        unread.terminate();
+        await pumpEventQueue();
+        expect(
+          error,
+          isA<TransportConnectionException>().having(
+            (e) => e.errorCode,
+            'errorCode',
+            ErrorCode.ENHANCE_YOUR_CALM,
+          ),
+        );
+
+        final queued = <Frame>[];
+        while (await clientReader.moveNext()) {
+          queued.add(clientReader.current);
+        }
+        expect(
+          queued.whereType<PingFrame>(),
+          hasLength(FrameWriter.maxQueuedReplyFrames),
+        );
+        expect(queued.whereType<WindowUpdateFrame>(), isEmpty);
+        expect(
+          queued.last,
+          isA<RstStreamFrame>()
+              .having((f) => f.header.streamId, 'streamId', 1)
+              .having((f) => f.errorCode, 'errorCode', ErrorCode.CANCEL),
+        );
+        expect(queued, hasLength(FrameWriter.maxQueuedReplyFrames + 1));
+      });
+
+      // How many turns of the event loop after the transport takes data again
+      // the application terminates the stream.
+      for (final turns in [1, 3]) {
+        test(
+          'writes no DATA after the RST_STREAM of a stream the application '
+          'terminates while the connection queue drains ($turns turns)',
+          () async {
+            final streams = ClientErrorStreams();
+            final serverBytes = <List<int>>[];
+            final transport = streams.readA.listen(serverBytes.add);
+            final server = streams.serverConnection;
+            final clientWriter = streams.clientConnectionFrameWriter;
+            clientWriter.writeSettingsFrame([]);
+            clientWriter.writeSettingsAckFrame();
+
+            final incoming = <ServerTransportStream>[];
+            server.incomingStreams.listen(incoming.add);
+            const streamCount = 40;
+            for (var i = 0; i < streamCount; i++) {
+              clientWriter.writeHeadersFrame(1 + 2 * i, [
+                Header.ascii('a', 'b'),
+              ], endStream: false);
+            }
+            await pumpEventQueue();
+            expect(incoming, hasLength(streamCount));
+            final first = incoming.first;
+            expect(first.id, 1);
+
+            // The transport takes no data: the first DATA of stream 1 waits in
+            // the connection queue, the rest in the stream's own queue, and the
+            // HEADERS of the other streams queue up behind.
+            transport.pause();
+            await pumpEventQueue();
+            for (var i = 0; i < 5; i++) {
+              first.sendData(List<int>.filled(1000, 7));
+            }
+            await pumpEventQueue();
+            for (final stream in incoming.skip(1)) {
+              stream.sendHeaders([Header.ascii('x', 'y')]);
+            }
+            await pumpEventQueue();
+
+            // The transport takes data again, and the connection queue drains
+            // one message per turn. Stream 1 is terminated in the middle of
+            // that, with DATA still waiting in both queues.
+            transport.resume();
+            for (var i = 0; i < turns; i++) {
+              await Future<void>.delayed(Duration.zero);
+            }
+            first.terminate();
+            // Let the rest of the connection queue be written.
+            await pumpEventQueue(times: 2 * streamCount);
+            await server.terminate();
+
+            final frames =
+                await FrameReader(
+                  Stream.fromIterable(serverBytes),
+                  ActiveSettings(),
+                ).startDecoding().toList();
+            bool isData(Frame f) => f is DataFrame && f.header.streamId == 1;
+            final reset = frames.indexWhere(
+              (f) => f is RstStreamFrame && f.header.streamId == 1,
+            );
+            expect(reset, isNonNegative);
+            expect(
+              frames.take(reset).where(isData),
+              isNotEmpty,
+              reason: 'DATA of stream 1 was written before it was terminated',
+            );
+            expect(frames.skip(reset + 1).where(isData), isEmpty);
+          },
+        );
+      }
     });
 
     group('client-errors', () {
