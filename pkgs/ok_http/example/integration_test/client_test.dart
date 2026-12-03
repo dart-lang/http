@@ -28,6 +28,7 @@ Future<void> testConformance() async {
           supportsFoldedHeaders: false,
           canSendCookieHeaders: true,
           canReceiveSetCookieHeaders: true,
+          correctCrossHostRedirect: true,
           correctlyHandlesNullHeaderValues: false,
         );
       } finally {
@@ -47,6 +48,7 @@ Future<void> testConformance() async {
           supportsFoldedHeaders: false,
           canSendCookieHeaders: true,
           canReceiveSetCookieHeaders: true,
+          correctCrossHostRedirect: true,
           correctlyHandlesNullHeaderValues: false,
         );
       } finally {

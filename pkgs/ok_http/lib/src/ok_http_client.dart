@@ -399,14 +399,27 @@ class OkHttpClient extends BaseClient {
             followRedirects, bindings.RedirectReceivedCallback.implement(
                 bindings.$RedirectReceivedCallback(
           onRedirectReceived: (response, newLocation) {
-            profile?.responseData.addRedirect(HttpProfileRedirectData(
-              statusCode: response.code(),
-              method: response
-                  .request()
-                  .method()
-                  .toDartString(releaseOriginal: true),
-              location: newLocation.toDartString(releaseOriginal: true),
-            ));
+            using((arena) {
+              response.releasedBy(arena);
+              newLocation.releasedBy(arena);
+              if (profile case final profile?) {
+                final statusCode = response.code();
+                final req = response.request()..releasedBy(arena);
+                var method = req.method().toDartString(releaseOriginal: true);
+                if ((statusCode == 303 &&
+                        method != 'GET' &&
+                        method != 'HEAD') ||
+                    ((statusCode == 301 || statusCode == 302) &&
+                        method == 'POST')) {
+                  method = 'GET';
+                }
+                profile.responseData.addRedirect(HttpProfileRedirectData(
+                  statusCode: statusCode,
+                  method: method,
+                  location: newLocation.toDartString(),
+                ));
+              }
+            });
           },
         )))
         .callTimeout(configuration.callTimeout.inMilliseconds,
