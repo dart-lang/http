@@ -380,7 +380,7 @@ class CronetEngine {
         for (final pin in pins.pinsSha256) {
           if (pin.length != 32) {
             throw ArgumentError.value(
-              pins.pinsSha256,
+              pin,
               'publicKeyPins',
               'each pin for ${pins.host} must be a 32 byte SHA-256 hash, '
                   'got ${pin.length} bytes',

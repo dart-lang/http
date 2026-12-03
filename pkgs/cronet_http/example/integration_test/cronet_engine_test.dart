@@ -226,8 +226,16 @@ void testDnsOptions() {
 /// certificate that [host] presents.
 Future<Uint8List> _spkiSha256(String host) async {
   final socket = await SecureSocket.connect(host, 443);
-  final der = socket.peerCertificate!.der;
-  await socket.close();
+  final Uint8List der;
+  try {
+    final certificate = socket.peerCertificate;
+    if (certificate == null) {
+      throw StateError('No peer certificate found for $host');
+    }
+    der = certificate.der;
+  } finally {
+    await socket.close();
+  }
 
   // Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version,
   //   serialNumber, signature, issuer, validity, subject,
