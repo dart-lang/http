@@ -225,7 +225,12 @@ abstract class Connection {
     );
 
     // Setup frame writing.
-    _frameWriter = FrameWriter(_hpackContext.encoder, outgoing, peerSettings);
+    _frameWriter = FrameWriter(
+      _hpackContext.encoder,
+      outgoing,
+      peerSettings,
+      onWindowUpdateDropped: _terminateForDroppedWindowUpdate,
+    );
     _frameWriter.doneFuture.whenComplete(() {
       _terminate(ErrorCode.CONNECT_ERROR, causedByTransportError: true);
     });
@@ -557,6 +562,20 @@ abstract class Connection {
 
   void _terminateForPeerStreamLimitAbuse(String message) {
     _terminate(ErrorCode.ENHANCE_YOUR_CALM, message: message);
+  }
+
+  /// Terminates the connection because a WINDOW_UPDATE could not be queued:
+  /// the peer does not read the replies to its frames (see
+  /// [FrameWriter.writeWindowUpdate]).
+  ///
+  /// The frame writer calls this from wherever the WINDOW_UPDATE was due, also
+  /// from the middle of handling a frame or of the application terminating a
+  /// stream. So the connection is not terminated here but right after, in a
+  /// microtask.
+  void _terminateForDroppedWindowUpdate(EnhanceYourCalmException error) {
+    scheduleMicrotask(() {
+      _terminate(ErrorCode.ENHANCE_YOUR_CALM, message: '$error');
+    });
   }
 
   static void _validateSettings(Settings settings) {
