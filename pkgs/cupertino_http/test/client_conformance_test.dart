@@ -17,6 +17,7 @@ void main() {
           CupertinoClient.defaultSessionConfiguration,
           canReceiveSetCookieHeaders: true,
           canSendCookieHeaders: true,
+          correctCrossHostRedirect: true,
           correctlyHandlesNullHeaderValues: false,
         );
       } finally {
@@ -31,6 +32,7 @@ void main() {
           CupertinoClient.defaultSessionConfiguration,
           canReceiveSetCookieHeaders: true,
           canSendCookieHeaders: true,
+          correctCrossHostRedirect: true,
           correctlyHandlesNullHeaderValues: false,
         );
       } finally {
@@ -45,6 +47,7 @@ void main() {
       canWorkInIsolates: false,
       canReceiveSetCookieHeaders: true,
       canSendCookieHeaders: true,
+      correctCrossHostRedirect: true,
       correctlyHandlesNullHeaderValues: false,
       supportsAbort: true,
     );
