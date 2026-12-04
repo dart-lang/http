@@ -13,38 +13,29 @@ void main() {
   group('redirect cookies', () {
     test('cross-scheme redirect drops user Cookie header', () async {
       final receivedHeaders = <Map<String, List<String>>>[];
-      late final HttpServer httpServer;
-      late final HttpServer httpsServer;
 
-      Future<void> handleRequest(
-        HttpRequest request,
-        Uri redirectTarget,
-      ) async {
+      void recordHeaders(HttpRequest request) {
         final headers = <String, List<String>>{};
         request.headers.forEach((name, values) => headers[name] = values);
         receivedHeaders.add(headers);
-        if (request.uri.path == '/redirect') {
-          await request.response.redirect(redirectTarget);
-        } else {
-          await request.response.close();
-        }
       }
 
-      httpServer = await HttpServer.bind('localhost', 0);
-      addTearDown(() => httpServer.close(force: true));
-      httpsServer = await startSecureServer(
-        onRequest: (request) => handleRequest(
-          request,
-          Uri.http('localhost:${httpServer.port}', '/'),
-        ),
+      final httpsServer = await startSecureServer(
+        onRequest: (request) async {
+          recordHeaders(request);
+          await request.response.close();
+        },
       );
       addTearDown(() => httpsServer.close(force: true));
-      httpServer.listen(
-        (request) => handleRequest(
-          request,
-          Uri.https('localhost:${httpsServer.port}', '/'),
-        ),
-      );
+
+      final httpServer = await HttpServer.bind('localhost', 0)
+        ..listen((request) async {
+          recordHeaders(request);
+          await request.response.redirect(
+            Uri.https('localhost:${httpsServer.port}', '/'),
+          );
+        });
+      addTearDown(() => httpServer.close(force: true));
 
       final client = CupertinoClient.fromSessionConfiguration(
         // `ephemeralSessionConfiguration` does not share cookies with other
@@ -58,7 +49,7 @@ void main() {
       );
       addTearDown(client.close);
 
-      var response = await client.get(
+      final response = await client.get(
         Uri.http('localhost:${httpServer.port}', '/redirect'),
         headers: {'Cookie': 'foo=bar'},
       );

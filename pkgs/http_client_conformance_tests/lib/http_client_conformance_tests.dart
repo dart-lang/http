@@ -66,9 +66,9 @@ export 'src/server_errors_test.dart' show testServerErrors;
 /// If [preservesMethodCase] is `false` then tests that assume that the
 /// [Client] preserves custom request method casing will be skipped.
 ///
-/// If [canSendCookieHeaders] is `false` then tests will not set "cookie"
-/// headers in requests, and tests that only verify "cookie" headers will be
-/// skipped.
+/// If [canSendCookieHeaders] is `false` then tests will not set "cookie" or
+/// "cookie2" headers in requests, and tests that only verify cookie headers
+/// will be skipped.
 ///
 /// If [canSendProxyAuthorizationHeaders] is `false` then tests will not set
 /// "proxy-authorization" headers in requests.
