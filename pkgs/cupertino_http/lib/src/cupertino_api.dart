@@ -1588,13 +1588,13 @@ class MutableURLRequest extends URLRequest {
 
   /// Set the value of a header field.
   ///
-  /// If [field] is `null`, the header field is removed.
+  /// If [value] is `null`, the header field is removed.
   ///
   /// See [NSMutableURLRequest setValue:forHTTPHeaderField:](https://developer.apple.com/documentation/foundation/nsmutableurlrequest/1408793-setvalue)
-  void setValueForHttpHeaderField(String value, String? field) {
+  void setValueForHttpHeaderField(String field, String? value) {
     _mutableUrlRequest.setValue(
-      field?.toNSString(),
-      forHTTPHeaderField: value.toNSString(),
+      value?.toNSString(),
+      forHTTPHeaderField: field.toNSString(),
     );
   }
 

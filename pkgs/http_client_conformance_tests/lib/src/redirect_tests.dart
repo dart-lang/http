@@ -12,8 +12,8 @@ import 'redirect_server_vm.dart'
 
 /// Tests that the [Client] correctly implements HTTP redirect logic.
 ///
-/// If [canSendCookieHeaders] is `false` then tests will not set "cookie"
-/// headers in requests.
+/// If [canSendCookieHeaders] is `false` then tests will not set "cookie" or
+/// "cookie2" headers in requests.
 ///
 /// If [canSendProxyAuthorizationHeaders] is `false` then tests will not set
 /// "proxy-authorization" headers in requests.
@@ -233,14 +233,15 @@ void testRedirect(Client Function() clientFactory,
       // - headers with no security implications MUST NOT be dropped during
       //   redirect
 
-      for (final (authorization, cookie, proxyAuthorization) in [
-        ('authorization', 'cookie', 'proxy-authorization'),
-        ('Authorization', 'Cookie', 'Proxy-Authorization'),
-        ('AUTHORIZATION', 'COOKIE', 'PROXY-AUTHORIZATION'),
+      for (final (authorization, cookie, cookie2, proxyAuthorization) in [
+        ('authorization', 'cookie', 'cookie2', 'proxy-authorization'),
+        ('Authorization', 'Cookie', 'Cookie2', 'Proxy-Authorization'),
+        ('AUTHORIZATION', 'COOKIE', 'COOKIE2', 'PROXY-AUTHORIZATION'),
       ]) {
         test(
             'cross port redirect '
-            '($authorization, $cookie, $proxyAuthorization)', () async {
+            '($authorization, $cookie, $cookie2, $proxyAuthorization)',
+            () async {
           final request = Request('GET', Uri.http(localhost1, '/cross-port'))
             ..followRedirects = true
             ..maxRedirects = 1;
@@ -248,6 +249,7 @@ void testRedirect(Client Function() clientFactory,
           request.headers[authorization] = 'anything';
           if (canSendCookieHeaders) {
             request.headers[cookie] = 'foo=bar';
+            request.headers[cookie2] = r'$Version="1"';
           }
           if (canSendProxyAuthorizationHeaders) {
             request.headers[proxyAuthorization] = 'anything';
@@ -269,6 +271,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers1, containsPair('authorization', ['anything']));
           if (canSendCookieHeaders) {
             expect(headers1, containsPair('cookie', ['foo=bar']));
+            expect(headers1, containsPair('cookie2', [r'$Version="1"']));
           }
           if (canSendProxyAuthorizationHeaders) {
             expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -289,7 +292,8 @@ void testRedirect(Client Function() clientFactory,
 
         test(
             'cross host redirect '
-            '($authorization, $cookie, $proxyAuthorization)', () async {
+            '($authorization, $cookie, $cookie2, $proxyAuthorization)',
+            () async {
           final request = Request('GET', Uri.http(localhost1, '/cross-host'))
             ..followRedirects = true
             ..maxRedirects = 1;
@@ -297,6 +301,7 @@ void testRedirect(Client Function() clientFactory,
           request.headers[authorization] = 'anything';
           if (canSendCookieHeaders) {
             request.headers[cookie] = 'foo=bar';
+            request.headers[cookie2] = r'$Version="1"';
           }
           if (canSendProxyAuthorizationHeaders) {
             request.headers[proxyAuthorization] = 'anything';
@@ -317,6 +322,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers1, containsPair('authorization', ['anything']));
           if (canSendCookieHeaders) {
             expect(headers1, containsPair('cookie', ['foo=bar']));
+            expect(headers1, containsPair('cookie2', [r'$Version="1"']));
           }
           if (canSendProxyAuthorizationHeaders) {
             expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -330,13 +336,15 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2, isNot(contains('authorization')));
           expect(headers2,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
+          expect(headers2, isNot(contains('cookie2')));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers2, isNot(contains('proxy-authorization')));
         });
 
         test(
             'cross host and back '
-            '($authorization, $cookie, $proxyAuthorization)', () async {
+            '($authorization, $cookie, $cookie2, $proxyAuthorization)',
+            () async {
           final request = Request('GET', Uri.http(localhost1, '/cross-ping'))
             ..followRedirects = true
             ..maxRedirects = 2;
@@ -344,6 +352,7 @@ void testRedirect(Client Function() clientFactory,
           request.headers[authorization] = 'anything';
           if (canSendCookieHeaders) {
             request.headers[cookie] = 'foo=bar';
+            request.headers[cookie2] = r'$Version="1"';
           }
           if (canSendProxyAuthorizationHeaders) {
             request.headers[proxyAuthorization] = 'anything';
@@ -364,6 +373,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers1, containsPair('authorization', ['anything']));
           if (canSendCookieHeaders) {
             expect(headers1, containsPair('cookie', ['foo=bar']));
+            expect(headers1, containsPair('cookie2', [r'$Version="1"']));
           }
           if (canSendProxyAuthorizationHeaders) {
             expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -377,6 +387,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2, isNot(contains('authorization')));
           expect(headers2,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
+          expect(headers2, isNot(contains('cookie2')));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers2, isNot(contains('proxy-authorization')));
 
@@ -388,6 +399,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers3, isNot(contains('authorization')));
           expect(headers3,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
+          expect(headers3, isNot(contains('cookie2')));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers3, isNot(contains('proxy-authorization')));
         });
@@ -469,6 +481,7 @@ void testRedirect(Client Function() clientFactory,
         request.headers['authorization'] = 'anything';
         if (canSendCookieHeaders) {
           request.headers['cookie'] = 'foo=bar';
+          request.headers['cookie2'] = r'$Version="1"';
         }
         if (canSendProxyAuthorizationHeaders) {
           request.headers['proxy-authorization'] = 'anything';
@@ -489,6 +502,7 @@ void testRedirect(Client Function() clientFactory,
         expect(headers1, containsPair('authorization', ['anything']));
         if (canSendCookieHeaders) {
           expect(headers1, containsPair('cookie', ['foo=bar']));
+          expect(headers1, containsPair('cookie2', [r'$Version="1"']));
         }
         if (canSendProxyAuthorizationHeaders) {
           expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -502,6 +516,7 @@ void testRedirect(Client Function() clientFactory,
         expect(headers2, isNot(contains('authorization')));
         expect(headers2,
             isNot(containsPair('cookie', contains(contains('foo=bar')))));
+        expect(headers2, isNot(contains('cookie2')));
         // TODO: enable this test when `package:http` requires Dart >=3.13
         // expect(headers2, isNot(contains('proxy-authorization')));
       });
@@ -517,6 +532,7 @@ void testRedirect(Client Function() clientFactory,
           request.headers['authorization'] = 'anything';
           if (canSendCookieHeaders) {
             request.headers['cookie'] = 'foo=bar';
+            request.headers['cookie2'] = r'$Version="1"';
           }
           if (canSendProxyAuthorizationHeaders) {
             request.headers['proxy-authorization'] = 'anything';
@@ -535,6 +551,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers1, containsPair('authorization', ['anything']));
           if (canSendCookieHeaders) {
             expect(headers1, containsPair('cookie', ['foo=bar']));
+            expect(headers1, containsPair('cookie2', [r'$Version="1"']));
           }
           if (canSendProxyAuthorizationHeaders) {
             expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -565,6 +582,7 @@ void testRedirect(Client Function() clientFactory,
             expect(headers2, isNot(contains('authorization')));
             expect(headers2,
                 isNot(containsPair('cookie', contains(contains('foo=bar')))));
+            expect(headers2, isNot(contains('cookie2')));
             // TODO: enable this test when `package:http` requires Dart >=3.13
             // expect(headers2, isNot(contains('proxy-authorization')));
           }
@@ -580,6 +598,7 @@ void testRedirect(Client Function() clientFactory,
         request.headers['authorization'] = 'anything';
         if (canSendCookieHeaders) {
           request.headers['cookie'] = 'foo=bar';
+          request.headers['cookie2'] = r'$Version="1"';
         }
         if (canSendProxyAuthorizationHeaders) {
           request.headers['proxy-authorization'] = 'anything';
@@ -604,6 +623,7 @@ void testRedirect(Client Function() clientFactory,
         expect(headers1, containsPair('authorization', ['anything']));
         if (canSendCookieHeaders) {
           expect(headers1, containsPair('cookie', ['foo=bar']));
+          expect(headers1, containsPair('cookie2', [r'$Version="1"']));
         }
         if (canSendProxyAuthorizationHeaders) {
           expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -619,6 +639,7 @@ void testRedirect(Client Function() clientFactory,
         expect(headers2, isNot(contains('authorization')));
         expect(headers2,
             isNot(containsPair('cookie', contains(contains('foo=bar')))));
+        expect(headers2, isNot(contains('cookie2')));
         // TODO: enable this test when `package:http` requires Dart >=3.13
         // expect(headers2, isNot(contains('proxy-authorization')));
       });
@@ -633,6 +654,7 @@ void testRedirect(Client Function() clientFactory,
           request.headers['authorization'] = 'anything';
           if (canSendCookieHeaders) {
             request.headers['cookie'] = 'foo=bar';
+            request.headers['cookie2'] = r'$Version="1"';
           }
           if (canSendProxyAuthorizationHeaders) {
             request.headers['proxy-authorization'] = 'anything';
@@ -656,6 +678,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers1, containsPair('authorization', ['anything']));
           if (canSendCookieHeaders) {
             expect(headers1, containsPair('cookie', ['foo=bar']));
+            expect(headers1, containsPair('cookie2', [r'$Version="1"']));
           }
           if (canSendProxyAuthorizationHeaders) {
             expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -671,6 +694,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2, isNot(contains('authorization')));
           expect(headers2,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
+          expect(headers2, isNot(contains('cookie2')));
           // TODO: enable this test when `package:http` requires Dart >=3.13
           // expect(headers2, isNot(contains('proxy-authorization')));
         });
@@ -685,6 +709,7 @@ void testRedirect(Client Function() clientFactory,
           request.headers['authorization'] = 'anything';
           if (canSendCookieHeaders) {
             request.headers['cookie'] = 'foo=bar';
+            request.headers['cookie2'] = r'$Version="1"';
           }
           if (canSendProxyAuthorizationHeaders) {
             request.headers['proxy-authorization'] = 'anything';
@@ -703,6 +728,7 @@ void testRedirect(Client Function() clientFactory,
           expect(headers1, containsPair('authorization', ['anything']));
           if (canSendCookieHeaders) {
             expect(headers1, containsPair('cookie', ['foo=bar']));
+            expect(headers1, containsPair('cookie2', [r'$Version="1"']));
           }
           if (canSendProxyAuthorizationHeaders) {
             expect(headers1, containsPair('proxy-authorization', ['anything']));
@@ -730,6 +756,7 @@ void testRedirect(Client Function() clientFactory,
             expect(headers2, isNot(contains('authorization')));
             expect(headers2,
                 isNot(containsPair('cookie', contains(contains('foo=bar')))));
+            expect(headers2, isNot(contains('cookie2')));
             // TODO: enable this test when `package:http` requires Dart >=3.13
             // expect(headers2, isNot(contains('proxy-authorization')));
           }

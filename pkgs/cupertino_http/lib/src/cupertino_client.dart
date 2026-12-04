@@ -549,19 +549,18 @@ class CupertinoClient extends BaseClient {
             return null;
           }
           final previousUrl = lastRedirectUrl ?? requestUrl;
-          final redirectUrl = newRequest.url;
+          final redirectUrl = newRequest.url!;
           lastRedirectUrl = redirectUrl;
           if (profile != null) {
             profile.responseData.addRedirect(
               HttpProfileRedirectData(
                 statusCode: response.statusCode,
                 method: newRequest.httpMethod,
-                location: redirectUrl!.toString(),
+                location: redirectUrl.toString(),
               ),
             );
           }
           if (hasUserCookieHeader &&
-              redirectUrl != null &&
               (redirectUrl.host != previousUrl.host ||
                   redirectUrl.scheme != previousUrl.scheme)) {
             hasUserCookieHeader = false;
