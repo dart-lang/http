@@ -2,6 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cronet_http/cronet_http.dart';
@@ -22,6 +23,7 @@ Future<void> testConformance() async {
           canStreamRequestBody: false,
           canReceiveSetCookieHeaders: true,
           canSendCookieHeaders: true,
+          correctCrossHostRedirect: true,
           supportsAbort: true,
         );
       } finally {
@@ -37,6 +39,7 @@ Future<void> testConformance() async {
           canStreamRequestBody: false,
           canReceiveSetCookieHeaders: true,
           canSendCookieHeaders: true,
+          correctCrossHostRedirect: true,
           supportsAbort: true,
         );
       } finally {
@@ -57,6 +60,7 @@ Future<void> testConformance() async {
       canStreamRequestBody: false,
       canReceiveSetCookieHeaders: true,
       canSendCookieHeaders: true,
+      correctCrossHostRedirect: true,
       supportsAbort: true,
     );
   });
@@ -238,10 +242,82 @@ Future<void> testCronetExceptions() async {
   });
 }
 
+Future<void> testCrossOriginRedirects() async {
+  group('cross-origin redirects', () {
+    test('abort before queued cross-origin redirect callback', () async {
+      var server2Called = false;
+      final server2 = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((request) async {
+          server2Called = true;
+          await request.drain<void>();
+          await request.response.close();
+        });
+      addTearDown(server2.close);
+
+      final abortCompleter = Completer<void>();
+      final sockets = <RawSocket>[];
+      addTearDown(() => Future.wait(sockets.map((s) => s.close())));
+
+      final server1 = await RawServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(server1.close);
+      server1.listen((socket) {
+        sockets.add(socket);
+        final received = StringBuffer();
+        var responded = false;
+        socket.listen((event) {
+          if (event == RawSocketEvent.read) {
+            final data = socket.read();
+            if (data == null || responded) return;
+            received.write(String.fromCharCodes(data));
+            if (!received.toString().contains('\r\n\r\n')) return;
+            responded = true;
+            final responseBytes =
+                'HTTP/1.1 302 Found\r\n'
+                        'Location: http://127.0.0.1:${server2.port}/\r\n'
+                        'Content-Length: 0\r\n'
+                        'Connection: close\r\n'
+                        '\r\n'
+                    .codeUnits;
+            final written = socket.write(responseBytes);
+            expect(written, responseBytes.length);
+            socket.shutdown(SocketDirection.send);
+            // Block the Dart isolate before yielding to the event loop so
+            // Cronet queues `onRedirectReceived` before the abort microtask
+            // runs.
+            sleep(const Duration(milliseconds: 100));
+            if (!abortCompleter.isCompleted) abortCompleter.complete();
+          } else if (event == RawSocketEvent.readClosed) {
+            unawaited(socket.close());
+          }
+        });
+      });
+
+      final client = CronetClient.defaultCronetEngine();
+      addTearDown(client.close);
+
+      final request = AbortableRequest(
+        'GET',
+        Uri.http('localhost:${server1.port}', '/'),
+        abortTrigger: abortCompleter.future,
+      )..headers['authorization'] = 'secret';
+
+      await expectLater(
+        client.send(request),
+        throwsA(isA<RequestAbortedException>()),
+      );
+      expect(server2Called, isFalse);
+    });
+  });
+}
+
 void main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   await testConformance();
   await testCronetStreamedResponse();
   await testCronetExceptions();
+  await testCrossOriginRedirects();
 }
