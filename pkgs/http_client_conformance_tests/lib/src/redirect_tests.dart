@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:async';
+
 import 'package:async/async.dart';
 import 'package:http/http.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -28,12 +30,16 @@ import 'redirect_server_vm.dart'
 ///
 /// If [redirectAlwaysAllowed] is `true` then tests that require the [Client]
 /// to limit redirects will be skipped.
+///
+/// If [supportsAbort] is `false` then tests that assume that requests can be
+/// aborted will be skipped.
 void testRedirect(Client Function() clientFactory,
     {bool canSendCookieHeaders = false,
     bool canSendProxyAuthorizationHeaders = true,
     bool canSetUserInfo = true,
     bool correctCrossHostRedirect = false,
-    bool redirectAlwaysAllowed = false}) {
+    bool redirectAlwaysAllowed = false,
+    bool supportsAbort = false}) {
   group('redirects', () {
     late Client client;
     late String localhost1;
@@ -337,8 +343,10 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
           expect(headers2, isNot(contains('cookie2')));
-          // TODO: enable this test when `package:http` requires Dart >=3.13
-          // expect(headers2, isNot(contains('proxy-authorization')));
+          expect(
+              skip: 'enable this test when `package:http` requires Dart >=3.13',
+              headers2,
+              isNot(contains('proxy-authorization')));
         });
 
         test(
@@ -388,8 +396,10 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
           expect(headers2, isNot(contains('cookie2')));
-          // TODO: enable this test when `package:http` requires Dart >=3.13
-          // expect(headers2, isNot(contains('proxy-authorization')));
+          expect(
+              skip: 'enable this test when `package:http` requires Dart >=3.13',
+              headers2,
+              isNot(contains('proxy-authorization')));
 
           final [server3, _, _, headers3] =
               await httpServerQueue.next as List<Object?>;
@@ -400,8 +410,10 @@ void testRedirect(Client Function() clientFactory,
           expect(headers3,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
           expect(headers3, isNot(contains('cookie2')));
-          // TODO: enable this test when `package:http` requires Dart >=3.13
-          // expect(headers3, isNot(contains('proxy-authorization')));
+          expect(
+              skip: 'enable this test when `package:http` requires Dart >=3.13',
+              headers3,
+              isNot(contains('proxy-authorization')));
         });
       }
 
@@ -517,8 +529,10 @@ void testRedirect(Client Function() clientFactory,
         expect(headers2,
             isNot(containsPair('cookie', contains(contains('foo=bar')))));
         expect(headers2, isNot(contains('cookie2')));
-        // TODO: enable this test when `package:http` requires Dart >=3.13
-        // expect(headers2, isNot(contains('proxy-authorization')));
+        expect(
+            skip: 'enable this test when `package:http` requires Dart >=3.13',
+            headers2,
+            isNot(contains('proxy-authorization')));
       });
 
       for (final code in [301, 302]) {
@@ -583,8 +597,11 @@ void testRedirect(Client Function() clientFactory,
             expect(headers2,
                 isNot(containsPair('cookie', contains(contains('foo=bar')))));
             expect(headers2, isNot(contains('cookie2')));
-            // TODO: enable this test when `package:http` requires Dart >=3.13
-            // expect(headers2, isNot(contains('proxy-authorization')));
+            expect(
+                skip:
+                    'enable this test when `package:http` requires Dart >=3.13',
+                headers2,
+                isNot(contains('proxy-authorization')));
           }
         });
       }
@@ -640,8 +657,10 @@ void testRedirect(Client Function() clientFactory,
         expect(headers2,
             isNot(containsPair('cookie', contains(contains('foo=bar')))));
         expect(headers2, isNot(contains('cookie2')));
-        // TODO: enable this test when `package:http` requires Dart >=3.13
-        // expect(headers2, isNot(contains('proxy-authorization')));
+        expect(
+            skip: 'enable this test when `package:http` requires Dart >=3.13',
+            headers2,
+            isNot(contains('proxy-authorization')));
       });
 
       for (final code in [307, 308]) {
@@ -695,8 +714,10 @@ void testRedirect(Client Function() clientFactory,
           expect(headers2,
               isNot(containsPair('cookie', contains(contains('foo=bar')))));
           expect(headers2, isNot(contains('cookie2')));
-          // TODO: enable this test when `package:http` requires Dart >=3.13
-          // expect(headers2, isNot(contains('proxy-authorization')));
+          expect(
+              skip: 'enable this test when `package:http` requires Dart >=3.13',
+              headers2,
+              isNot(contains('proxy-authorization')));
         });
 
         test('POST $code cross host redirect', () async {
@@ -757,11 +778,144 @@ void testRedirect(Client Function() clientFactory,
             expect(headers2,
                 isNot(containsPair('cookie', contains(contains('foo=bar')))));
             expect(headers2, isNot(contains('cookie2')));
-            // TODO: enable this test when `package:http` requires Dart >=3.13
-            // expect(headers2, isNot(contains('proxy-authorization')));
+            expect(
+                skip:
+                    'enable this test when `package:http` requires Dart >=3.13',
+                headers2,
+                isNot(contains('proxy-authorization')));
           }
         });
       }
+
+      for (final code in [302, 303]) {
+        test('same-origin POST $code then cross host 307 redirect', () async {
+          final request =
+              Request('POST', Uri.http(localhost1, '/same-origin-$code'))
+                ..body = 'Hello World!'
+                ..followRedirects = true
+                ..maxRedirects = 2;
+          request.headers['hello'] = 'world';
+          request.headers['authorization'] = 'anything';
+          if (canSendCookieHeaders) {
+            request.headers['cookie'] = 'foo=bar';
+            request.headers['cookie2'] = r'$Version="1"';
+          }
+          if (canSendProxyAuthorizationHeaders) {
+            request.headers['proxy-authorization'] = 'anything';
+          }
+
+          final response = await client.send(request);
+          await response.stream.drain<void>();
+
+          final [server1, method1, body1, headers1] =
+              await httpServerQueue.next as List<Object?>;
+          expect(server1, 'server1');
+          expect(method1, 'POST');
+          expect(body1, 'Hello World!');
+          expect(headers1, containsPair('host', [localhost1]));
+          expect(headers1, containsPair('hello', ['world']));
+          expect(headers1, containsPair('authorization', ['anything']));
+          if (canSendCookieHeaders) {
+            expect(headers1, containsPair('cookie', ['foo=bar']));
+            expect(headers1, containsPair('cookie2', [r'$Version="1"']));
+          }
+          if (canSendProxyAuthorizationHeaders) {
+            expect(headers1, containsPair('proxy-authorization', ['anything']));
+          }
+
+          // RFC 9110, 15.4.3-15.4.4: 303 redirects POST to GET; 302 MAY either
+          // return 302 directly or redirect POST to GET.
+          expect(response.statusCode, code == 303 ? 200 : anyOf(200, code));
+
+          if (response.statusCode == 200) {
+            expect(response.isRedirect, false);
+            if (response case BaseResponseWithUrl(url: final url)) {
+              expect(url, Uri.http(loopback2, '/'));
+            }
+
+            final [server2, method2, body2, headers2] =
+                await httpServerQueue.next as List<Object?>;
+            expect(server2, 'server1');
+            expect(method2, 'GET');
+            expect(body2, isEmpty);
+            expect(headers2, containsPair('host', [localhost1]));
+            expect(headers2, containsPair('hello', ['world']));
+            // `Authorization` and `Proxy-Authorization` may or may not be
+            // preserved on same-origin redirects (e.g. `NSURLSession` drops
+            // them).
+            if (canSendCookieHeaders) {
+              expect(headers2, containsPair('cookie', ['foo=bar']));
+              expect(headers2, containsPair('cookie2', [r'$Version="1"']));
+            }
+            expect(headers2, isNot(contains('content-length')));
+
+            final [server3, method3, body3, headers3] =
+                await httpServerQueue.next as List<Object?>;
+            expect(server3, 'server2');
+            expect(method3, 'GET');
+            expect(body3, isEmpty);
+            expect(headers3, containsPair('host', [loopback2]));
+            expect(headers3, containsPair('hello', ['world']));
+            expect(headers3, isNot(contains('authorization')));
+            expect(headers3,
+                isNot(containsPair('cookie', contains(contains('foo=bar')))));
+            expect(headers3, isNot(contains('cookie2')));
+            expect(headers3, isNot(contains('content-length')));
+            expect(
+                skip:
+                    'enable this test when `package:http` requires Dart >=3.13',
+                headers3,
+                isNot(contains('proxy-authorization')));
+          }
+        });
+      }
+
+      test('too many cross host redirects', () async {
+        final request = Request('GET', Uri.http(localhost1, '/cross-ping'))
+          ..followRedirects = true
+          ..maxRedirects = 1;
+        request.headers['authorization'] = 'anything';
+        await expectLater(
+            client.send(request),
+            throwsA(isA<ClientException>().having(
+                (e) => e.message, 'message', 'Redirect limit exceeded')));
+
+        final [server1, _, _, headers1] =
+            await httpServerQueue.next as List<Object?>;
+        expect(server1, 'server1');
+        expect(headers1, containsPair('host', [localhost1]));
+        expect(headers1, containsPair('authorization', ['anything']));
+
+        final [server2, _, _, headers2] =
+            await httpServerQueue.next as List<Object?>;
+        expect(server2, 'server2');
+        expect(headers2, containsPair('host', [loopback2]));
+        expect(headers2, isNot(contains('authorization')));
+      }, skip: redirectAlwaysAllowed ? 'redirects always allowed' : false);
+
+      test('abort after cross host redirect', () async {
+        final abortTrigger = Completer<void>();
+        final request = AbortableRequest(
+          'GET',
+          Uri.http(localhost1, '/cross-host-hang'),
+          abortTrigger: abortTrigger.future,
+        )
+          ..followRedirects = true
+          ..maxRedirects = 1;
+        request.headers['authorization'] = 'anything';
+
+        final responseFuture = client.send(request);
+        final [server1, _, _, _] = await httpServerQueue.next as List<Object?>;
+        expect(server1, 'server1');
+        final [server2, _, _, headers2] =
+            await httpServerQueue.next as List<Object?>;
+        expect(server2, 'server2');
+        expect(headers2, isNot(contains('authorization')));
+
+        abortTrigger.complete();
+        await expectLater(
+            responseFuture, throwsA(isA<RequestAbortedException>()));
+      }, skip: supportsAbort ? false : 'does not support aborting requests');
     },
         skip: correctCrossHostRedirect
             ? false

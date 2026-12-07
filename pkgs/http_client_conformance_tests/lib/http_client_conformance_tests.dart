@@ -137,7 +137,8 @@ void testAll(
       canSendProxyAuthorizationHeaders: canSendProxyAuthorizationHeaders,
       canSetUserInfo: canSetUserInfo,
       correctCrossHostRedirect: correctCrossHostRedirect,
-      redirectAlwaysAllowed: redirectAlwaysAllowed);
+      redirectAlwaysAllowed: redirectAlwaysAllowed,
+      supportsAbort: supportsAbort);
   testServerErrors(clientFactory);
   testCompressedResponseBody(clientFactory);
   testMultipleClients(clientFactory);
