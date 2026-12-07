@@ -504,6 +504,7 @@ const _sensitiveRedirectHeaders = {
   'authorization',
   'cookie',
   'cookie2',
+  'host',
   'proxy-authorization',
 };
 
