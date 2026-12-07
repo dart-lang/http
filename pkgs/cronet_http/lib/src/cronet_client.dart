@@ -13,7 +13,18 @@ import 'package:jni_flutter/jni_flutter.dart';
 import 'jni/jni_bindings.dart' as jb;
 
 final _digitRegex = RegExp(r'^\d+$');
-const _bufferSize = 10 * 1024; // The size of the Cronet read buffer.
+
+/// The size of the Cronet read buffer.
+///
+/// A 10 MB download took (measured on an M4 Mac running the Android emulator):
+///
+/// 10 KiB:    190.0 ms
+/// 64 KiB:     33.9 ms
+/// 128 KiB:    20.4 ms
+/// 256 KiB:    14.4 ms
+/// 512 KiB:    10.1 ms
+/// 1 MiB:       7.9 ms
+const _bufferSize = 256 * 1024;
 
 /// A [ClientException] generated from a Java [`CronetException`][1].
 ///
@@ -285,33 +296,8 @@ class CronetEngine {
   /// have been expired for and still be eligible for stale-DNS use. Only
   /// takes effect when [enableStaleDns] is `true`.
   ///
-  /// [preestablishConnectionsToStaleDnsResults] lets the engine open
-  /// connections to servers from a stale host cache entry while a fresh lookup
-  /// confirms it. Only takes effect when [enableStaleDns] is `true`.
-  ///
   /// [freshLookupTimeout] sets how long to wait for a fresh DNS lookup before a
   /// stale entry is used. Only takes effect when [enableStaleDns] is `true`.
-  ///
-  /// [enableTlsZeroRtt] allows TLS 1.3 early data, so a resumed QUIC
-  /// connection can send a request without waiting for the handshake. Early
-  /// data can be replayed by an attacker, so only enable it when the server
-  /// restricts it to safe requests.
-  ///
-  /// [retryWithoutAltSvcOnQuicErrors] retries a request without the Alt-Svc
-  /// alternative when it fails on QUIC, so a broken QUIC path falls back to
-  /// HTTP/2 over TCP.
-  ///
-  /// [delayJobsWithAvailableSpdySession] makes a request wait for QUIC even
-  /// when an HTTP/2 session to the host is already available. `false` sends it
-  /// on the available session immediately.
-  ///
-  /// [cryptoHandshakeTimeout] sets how long a QUIC handshake may take before
-  /// it is abandoned. Cronet only accepts whole seconds, so the value is
-  /// rounded down, and an [ArgumentError] is thrown for anything shorter than
-  /// one second, which would otherwise become zero.
-  ///
-  /// See [QuicOptions](https://developer.android.com/develop/connectivity/cronet/reference/org/chromium/net/QuicOptions)
-  /// for details on the QUIC options.
   ///
   /// See [DnsOptions](https://developer.android.com/develop/connectivity/cronet/reference/org/chromium/net/DnsOptions)
   /// for details on the DNS configuration options.
@@ -332,21 +318,8 @@ class CronetEngine {
     bool? useStaleOnNameNotResolved,
     bool? allowCrossNetworkUsage,
     Duration? maxStaleDnsExpiredDelay,
-    bool? preestablishConnectionsToStaleDnsResults,
     Duration? freshLookupTimeout,
-    bool? enableTlsZeroRtt,
-    bool? retryWithoutAltSvcOnQuicErrors,
-    bool? delayJobsWithAvailableSpdySession,
-    Duration? cryptoHandshakeTimeout,
   }) {
-    if (cryptoHandshakeTimeout != null &&
-        cryptoHandshakeTimeout < const Duration(seconds: 1)) {
-      throw ArgumentError.value(
-        cryptoHandshakeTimeout,
-        'cryptoHandshakeTimeout',
-        'must be at least one second',
-      );
-    }
     try {
       return using((arena) {
         final builder = jb.CronetEngine$Builder(
@@ -409,7 +382,6 @@ class CronetEngine {
             enableStaleDns != null ||
             persistHostCache != null ||
             persistHostCachePeriod != null ||
-            preestablishConnectionsToStaleDnsResults != null ||
             useStaleOnNameNotResolved != null ||
             allowCrossNetworkUsage != null ||
             maxStaleDnsExpiredDelay != null ||
@@ -431,13 +403,6 @@ class CronetEngine {
               dnsOptionsBuilder
                   .setPersistHostCachePeriodMillis(
                     persistHostCachePeriod.inMilliseconds,
-                  )
-                  ?.release();
-            }
-            if (preestablishConnectionsToStaleDnsResults != null) {
-              dnsOptionsBuilder
-                  .preestablishConnectionsToStaleDnsResults(
-                    preestablishConnectionsToStaleDnsResults,
                   )
                   ?.release();
             }
@@ -484,43 +449,6 @@ class CronetEngine {
             if (dnsOptionsBuilder.build() case final dnsOptions?) {
               dnsOptions.releasedBy(arena);
               builder.setDnsOptions(dnsOptions)?.release();
-            }
-          }
-        }
-
-        if (enableTlsZeroRtt != null ||
-            retryWithoutAltSvcOnQuicErrors != null ||
-            delayJobsWithAvailableSpdySession != null ||
-            cryptoHandshakeTimeout != null) {
-          if (jb.QuicOptions.builder() case final quicOptionsBuilder?) {
-            quicOptionsBuilder.releasedBy(arena);
-            if (enableTlsZeroRtt != null) {
-              quicOptionsBuilder.enableTlsZeroRtt(enableTlsZeroRtt)?.release();
-            }
-            if (retryWithoutAltSvcOnQuicErrors != null) {
-              quicOptionsBuilder
-                  .retryWithoutAltSvcOnQuicErrors(
-                    retryWithoutAltSvcOnQuicErrors,
-                  )
-                  ?.release();
-            }
-            if (delayJobsWithAvailableSpdySession != null) {
-              quicOptionsBuilder
-                  .delayJobsWithAvailableSpdySession(
-                    delayJobsWithAvailableSpdySession,
-                  )
-                  ?.release();
-            }
-            if (cryptoHandshakeTimeout != null) {
-              quicOptionsBuilder
-                  .setCryptoHandshakeTimeoutSeconds(
-                    cryptoHandshakeTimeout.inSeconds,
-                  )
-                  ?.release();
-            }
-            if (quicOptionsBuilder.build() case final quicOptions?) {
-              quicOptions.releasedBy(arena);
-              builder.setQuicOptions(quicOptions)?.release();
             }
           }
         }

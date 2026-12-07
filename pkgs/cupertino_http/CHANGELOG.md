@@ -1,4 +1,4 @@
-## 3.2.0-wip
+## 3.2.0
 
 * Add support for handling authentication challenges, such as TLS server
   trust evaluation:
@@ -18,7 +18,27 @@
   `URLSessionTaskTransactionMetrics`, so the protocol negotiated for a request
   (`h2`, `h3`, `http/1.1`) can be read with
   `URLSessionTaskTransactionMetrics.networkProtocolName`.
+* Add an `onMetrics` parameter to `CupertinoClient.fromSessionConfiguration`,
+  which makes the `URLSessionTaskMetrics` of each request available together
+  with the request, e.g. the negotiated protocol (`h2`, `h3`, `http/1.1`) and
+  whether the connection was reused.
 * Update package description and declare supported platforms (`ios`, `macos`).
+* Fix a memory leak when the `abortTrigger` for an `Abortable` is retained
+  past the completion of the response. For example:
+
+  ```dart
+  final abortTrigger = Completer<void>();
+  // The timer will keep `abortTrigger` alive until it fires in 60 seconds,
+  // even if the response completes before then.
+  Timer(const Duration(seconds: 60), abortTrigger.complete);
+  final request = http.AbortableRequest(
+    'GET',
+    Uri.https('example.com'),
+    abortTrigger: abortTrigger.future,
+  );
+  final response = await client.send(request);
+  await response.stream.drain<void>();
+  ```
 
 ## 3.1.1
 

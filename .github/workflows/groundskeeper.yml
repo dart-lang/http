@@ -55,7 +55,7 @@ jobs:
           - package: web_socket_conformance_tests
             use-flutter: false
             sdk: dev
-    uses: dart-lang/ecosystem/.github/workflows/groundskeeper.yml@27c2fc841818cce349e1f424af51cca9ea381f47
+    uses: dart-lang/ecosystem/.github/workflows/groundskeeper.yml@1d2b5ff862c6b93cd86dd06eadac4c9f4d5d6c20
     with:
       directory: pkgs/${{ matrix.package }}
       use-flutter: ${{ matrix.use-flutter }}
