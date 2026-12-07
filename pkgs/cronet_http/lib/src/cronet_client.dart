@@ -296,6 +296,9 @@ class CronetEngine {
   /// have been expired for and still be eligible for stale-DNS use. Only
   /// takes effect when [enableStaleDns] is `true`.
   ///
+  /// [freshLookupTimeout] sets how long to wait for a fresh DNS lookup before a
+  /// stale entry is used. Only takes effect when [enableStaleDns] is `true`.
+  ///
   /// See [DnsOptions](https://developer.android.com/develop/connectivity/cronet/reference/org/chromium/net/DnsOptions)
   /// for details on the DNS configuration options.
   static CronetEngine build({
@@ -315,6 +318,7 @@ class CronetEngine {
     bool? useStaleOnNameNotResolved,
     bool? allowCrossNetworkUsage,
     Duration? maxStaleDnsExpiredDelay,
+    Duration? freshLookupTimeout,
   }) {
     try {
       return using((arena) {
@@ -380,7 +384,8 @@ class CronetEngine {
             persistHostCachePeriod != null ||
             useStaleOnNameNotResolved != null ||
             allowCrossNetworkUsage != null ||
-            maxStaleDnsExpiredDelay != null) {
+            maxStaleDnsExpiredDelay != null ||
+            freshLookupTimeout != null) {
           if (jb.DnsOptions.builder() case final dnsOptionsBuilder?) {
             dnsOptionsBuilder.releasedBy(arena);
             if (useBuiltInDnsResolver != null) {
@@ -403,7 +408,8 @@ class CronetEngine {
             }
             if (useStaleOnNameNotResolved != null ||
                 allowCrossNetworkUsage != null ||
-                maxStaleDnsExpiredDelay != null) {
+                maxStaleDnsExpiredDelay != null ||
+                freshLookupTimeout != null) {
               if (jb.DnsOptions$StaleDnsOptions.builder()
                   case final staleDnsOptionsBuilder?) {
                 staleDnsOptionsBuilder.releasedBy(arena);
@@ -421,6 +427,13 @@ class CronetEngine {
                   staleDnsOptionsBuilder
                       .setMaxExpiredDelayMillis(
                         maxStaleDnsExpiredDelay.inMilliseconds,
+                      )
+                      ?.release();
+                }
+                if (freshLookupTimeout != null) {
+                  staleDnsOptionsBuilder
+                      .setFreshLookupTimeoutMillis(
+                        freshLookupTimeout.inMilliseconds,
                       )
                       ?.release();
                 }

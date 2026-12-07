@@ -204,6 +204,26 @@ void testDnsOptions() {
       expect(response.statusCode, 200);
       client.close();
     });
+
+    test('stale DNS with a fresh lookup timeout', () async {
+      final engine = CronetEngine.build(
+        cacheMode: CacheMode.disk,
+        cacheMaxSize: 1024 * 1024,
+        storagePath: (await Directory.systemTemp.createTemp()).absolute.path,
+        useBuiltInDnsResolver: true,
+        enableStaleDns: true,
+        freshLookupTimeout: const Duration(milliseconds: 1800),
+        useStaleOnNameNotResolved: true,
+        allowCrossNetworkUsage: true,
+        maxStaleDnsExpiredDelay: const Duration(days: 10),
+      );
+      final client = CronetClient.fromCronetEngine(engine, closeEngine: true);
+      final response = await client.get(
+        Uri.parse('http://localhost:${server.port}'),
+      );
+      expect(response.statusCode, 200);
+      client.close();
+    });
   });
 }
 

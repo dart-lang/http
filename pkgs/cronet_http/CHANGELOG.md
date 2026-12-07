@@ -1,6 +1,8 @@
-## 1.10.3-wip
+## 1.11.0-wip
 
 * Improve download performance by increasing the read buffer size.
+* Add `freshLookupTimeout` to `CronetEngine.build`, which sets how long to wait
+  for a fresh DNS lookup before a stale host cache entry is used.
 
 ## 1.10.2
 
