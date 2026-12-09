@@ -20,7 +20,20 @@ import java.io.IOException
  * Allows Dart code to operate upon the intermediate redirect responses.
  */
 interface RedirectReceivedCallback {
-    fun onRedirectReceived(response: Response, location: String)
+    /**
+     * Called once for each redirect hop that is about to be followed.
+     *
+     * Not called for the final non-redirect response, when `followRedirects`
+     * is `false`, when the `Location` header is missing or unresolvable, or
+     * when `maxRedirects` is exceeded.
+     *
+     * @param response The 3xx redirect response just received. Closed
+     *   immediately after this callback returns.
+     * @param location The resolved target URL for the next request.
+     * @param method The HTTP method for the next request, after any RFC 9110
+     *   method rewrite (for example, `"GET"` when a `302` redirects a `POST`).
+     */
+    fun onRedirectReceived(response: Response, location: String, method: String)
 }
 
 
@@ -100,12 +113,16 @@ class RedirectInterceptor {
                     }
 
                     try {
-                        redirectCallback.onRedirectReceived(response, newUrl.toString())
+                        req = builder.build()
+                        redirectCallback.onRedirectReceived(
+                            response,
+                            newUrl.toString(),
+                            req.method,
+                        )
                     } finally {
                         response.close()
                     }
 
-                    req = builder.build()
                     response = chain.proceed(req)
                     redirectCount++
                 }

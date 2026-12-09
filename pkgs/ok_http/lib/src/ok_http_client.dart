@@ -398,24 +398,15 @@ class OkHttpClient extends BaseClient {
             maxRedirects,
             followRedirects, bindings.RedirectReceivedCallback.implement(
                 bindings.$RedirectReceivedCallback(
-          onRedirectReceived: (response, newLocation) {
+          onRedirectReceived: (response, newLocation, newMethod) {
             using((arena) {
               response.releasedBy(arena);
               newLocation.releasedBy(arena);
+              newMethod.releasedBy(arena);
               if (profile case final profile?) {
-                final statusCode = response.code();
-                final req = response.request()..releasedBy(arena);
-                var method = req.method().toDartString(releaseOriginal: true);
-                if ((statusCode == 303 &&
-                        method != 'GET' &&
-                        method != 'HEAD') ||
-                    ((statusCode == 301 || statusCode == 302) &&
-                        method == 'POST')) {
-                  method = 'GET';
-                }
                 profile.responseData.addRedirect(HttpProfileRedirectData(
-                  statusCode: statusCode,
-                  method: method,
+                  statusCode: response.code(),
+                  method: newMethod.toDartString(),
                   location: newLocation.toDartString(),
                 ));
               }
