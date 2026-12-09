@@ -10392,10 +10392,12 @@ extension type RedirectReceivedCallback._(jni$_.JObject _$this)
     try {
       final $d = $i.methodDescriptor.toDartString(releaseOriginal: true);
       final $a = $i.args;
-      if ($d == r'onRedirectReceived(Lokhttp3/Response;Ljava/lang/String;)V') {
+      if ($d ==
+          r'onRedirectReceived(Lokhttp3/Response;Ljava/lang/String;Ljava/lang/String;)V') {
         _$impls[$p]!.onRedirectReceived(
           ($a![0] as Response),
           ($a![1] as jni$_.JString),
+          ($a![2] as jni$_.JString),
         );
         return jni$_.nullptr;
       }
@@ -10427,7 +10429,7 @@ extension type RedirectReceivedCallback._(jni$_.JObject _$this)
       _$invokePointer,
       [
         if ($impl.onRedirectReceived$async)
-          r'onRedirectReceived(Lokhttp3/Response;Ljava/lang/String;)V',
+          r'onRedirectReceived(Lokhttp3/Response;Ljava/lang/String;Ljava/lang/String;)V',
       ],
     );
     final $a = $p.sendPort.nativePort;
@@ -10447,7 +10449,7 @@ extension RedirectReceivedCallback$$Methods on RedirectReceivedCallback {
   static final _id_onRedirectReceived =
       RedirectReceivedCallback._class.instanceMethodId(
     r'onRedirectReceived',
-    r'(Lokhttp3/Response;Ljava/lang/String;)V',
+    r'(Lokhttp3/Response;Ljava/lang/String;Ljava/lang/String;)V',
   );
 
   static final _onRedirectReceived = jni$_.ProtectedJniExtensions.lookup<
@@ -10458,6 +10460,7 @@ extension RedirectReceivedCallback$$Methods on RedirectReceivedCallback {
                   jni$_.VarArgs<
                       (
                         jni$_.Pointer<jni$_.Void>,
+                        jni$_.Pointer<jni$_.Void>,
                         jni$_.Pointer<jni$_.Void>
                       )>)>>('globalEnv_CallVoidMethod')
       .asFunction<
@@ -10465,46 +10468,54 @@ extension RedirectReceivedCallback$$Methods on RedirectReceivedCallback {
               jni$_.Pointer<jni$_.Void>,
               jni$_.JMethodIDPtr,
               jni$_.Pointer<jni$_.Void>,
+              jni$_.Pointer<jni$_.Void>,
               jni$_.Pointer<jni$_.Void>)>();
 
-  /// from: `public fun onRedirectReceived(response: okhttp3.Response, location: kotlin.String): kotlin.Unit`
+  /// from: `public fun onRedirectReceived(response: okhttp3.Response, location: kotlin.String, method: kotlin.String): kotlin.Unit`
   void onRedirectReceived(
     Response response,
     jni$_.JString string,
+    jni$_.JString string1,
   ) {
     final _$$selfRef = reference;
     final _$response = response.reference;
     final _$string = string.reference;
+    final _$string1 = string1.reference;
     _onRedirectReceived(_$$selfRef.pointer, _id_onRedirectReceived.pointer,
-            _$response.pointer, _$string.pointer)
+            _$response.pointer, _$string.pointer, _$string1.pointer)
         .check();
   }
 }
 
 abstract base mixin class $RedirectReceivedCallback {
   factory $RedirectReceivedCallback({
-    required void Function(Response response, jni$_.JString string)
+    required void Function(
+            Response response, jni$_.JString string, jni$_.JString string1)
         onRedirectReceived,
     core$_.bool onRedirectReceived$async,
   }) = _$RedirectReceivedCallback;
 
-  void onRedirectReceived(Response response, jni$_.JString string);
+  void onRedirectReceived(
+      Response response, jni$_.JString string, jni$_.JString string1);
   core$_.bool get onRedirectReceived$async => false;
 }
 
 final class _$RedirectReceivedCallback with $RedirectReceivedCallback {
   _$RedirectReceivedCallback({
-    required void Function(Response response, jni$_.JString string)
+    required void Function(
+            Response response, jni$_.JString string, jni$_.JString string1)
         onRedirectReceived,
     this.onRedirectReceived$async = false,
   }) : _onRedirectReceived = onRedirectReceived;
 
-  final void Function(Response response, jni$_.JString string)
+  final void Function(
+          Response response, jni$_.JString string, jni$_.JString string1)
       _onRedirectReceived;
   final core$_.bool onRedirectReceived$async;
 
-  void onRedirectReceived(Response response, jni$_.JString string) {
-    return _onRedirectReceived(response, string);
+  void onRedirectReceived(
+      Response response, jni$_.JString string, jni$_.JString string1) {
+    return _onRedirectReceived(response, string, string1);
   }
 }
 
