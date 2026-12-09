@@ -128,19 +128,19 @@ void main() {
         receivedHeaders.add(headers);
       }
 
-      final httpsServer = await startSecureServer(
+      final httpSecureServer = await startSecureServer(
         onRequest: (request) async {
           recordHeaders(request);
           await request.response.close();
         },
       );
-      addTearDown(() => httpsServer.close(force: true));
+      addTearDown(() => httpSecureServer.close(force: true));
 
       final httpServer = await HttpServer.bind('localhost', 0)
         ..listen((request) async {
           recordHeaders(request);
           await request.response.redirect(
-            Uri.https('localhost:${httpsServer.port}', '/'),
+            Uri.https('localhost:${httpSecureServer.port}', '/'),
           );
         });
       addTearDown(() => httpServer.close(force: true));
@@ -162,7 +162,7 @@ void main() {
       expect(response.statusCode, 200);
       expect(receivedHeaders, hasLength(2));
       expect(receivedHeaders[0]['host'], ['localhost:${httpServer.port}']);
-      expect(receivedHeaders[1]['host'], ['localhost:${httpsServer.port}']);
+      expect(receivedHeaders[1]['host'], ['localhost:${httpSecureServer.port}']);
     });
 
     test('same-origin redirect preserves explicit Host header', () async {
