@@ -117,4 +117,90 @@ void main() {
       },
     );
   });
+
+  group('redirect host header', () {
+    test('cross-scheme redirect updates explicit Host header', () async {
+      final receivedHeaders = <Map<String, List<String>>>[];
+
+      void recordHeaders(HttpRequest request) {
+        final headers = <String, List<String>>{};
+        request.headers.forEach((name, values) => headers[name] = values);
+        receivedHeaders.add(headers);
+      }
+
+      final httpsServer = await startSecureServer(
+        onRequest: (request) async {
+          recordHeaders(request);
+          await request.response.close();
+        },
+      );
+      addTearDown(() => httpsServer.close(force: true));
+
+      final httpServer = await HttpServer.bind('localhost', 0)
+        ..listen((request) async {
+          recordHeaders(request);
+          await request.response.redirect(
+            Uri.https('localhost:${httpsServer.port}', '/'),
+          );
+        });
+      addTearDown(() => httpServer.close(force: true));
+
+      final client = CupertinoClient.fromSessionConfiguration(
+        URLSessionConfiguration.ephemeralSessionConfiguration(),
+        onChallenge: (session, task, challenge) => (
+          NSURLSessionAuthChallengeDisposition
+              .NSURLSessionAuthChallengeUseCredential,
+          URLCredential.forTrust(challenge.protectionSpace.serverTrust!),
+        ),
+      );
+      addTearDown(client.close);
+
+      final response = await client.get(
+        Uri.http('localhost:${httpServer.port}', '/redirect'),
+        headers: {'Host': 'localhost:${httpServer.port}'},
+      );
+      expect(response.statusCode, 200);
+      expect(receivedHeaders, hasLength(2));
+      expect(receivedHeaders[0]['host'], ['localhost:${httpServer.port}']);
+      expect(receivedHeaders[1]['host'], ['localhost:${httpsServer.port}']);
+    });
+
+    test('same-origin redirect preserves explicit Host header', () async {
+      final receivedHeaders = <Map<String, List<String>>>[];
+
+      void recordHeaders(HttpRequest request) {
+        final headers = <String, List<String>>{};
+        request.headers.forEach((name, values) => headers[name] = values);
+        receivedHeaders.add(headers);
+      }
+
+      late final HttpServer server;
+      server = await HttpServer.bind('localhost', 0)
+        ..listen((request) async {
+          recordHeaders(request);
+          if (request.uri.path == '/redirect') {
+            await request.response.redirect(
+              Uri.http('localhost:${server.port}', '/target'),
+            );
+          } else {
+            await request.response.close();
+          }
+        });
+      addTearDown(() => server.close(force: true));
+
+      final client = CupertinoClient.fromSessionConfiguration(
+        URLSessionConfiguration.ephemeralSessionConfiguration(),
+      );
+      addTearDown(client.close);
+
+      final response = await client.get(
+        Uri.http('localhost:${server.port}', '/redirect'),
+        headers: {'Host': 'virtual.example.com'},
+      );
+      expect(response.statusCode, 200);
+      expect(receivedHeaders, hasLength(2));
+      expect(receivedHeaders[0]['host'], ['virtual.example.com']);
+      expect(receivedHeaders[1]['host'], ['virtual.example.com']);
+    });
+  });
 }

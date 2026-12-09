@@ -387,18 +387,22 @@ class CupertinoClient extends BaseClient {
     var numRedirects = 0;
     Uri? lastRedirectUrl;
 
-    // `NSURLSession` does not automatically drop explicitly set cookie headers
-    // across redirects. It may also add its own cookies, depending on the
-    // values of `NSURLSessionConfiguration.HTTPCookieStorage` and
+    // `NSURLSession` does not automatically drop explicitly set `Cookie`,
+    // `Cookie2`, or `Host` headers across redirects. It may also add its own
+    // cookies, depending on the values of
+    // `NSURLSessionConfiguration.HTTPCookieStorage` and
     // `NSURLSessionConfiguration.HTTPShouldSetCookies`.
     //
-    // If the request contains user-set cookies then, if there is a cross
-    // host/scheme redirect, we will rewrite the redirect request to not contain
-    // those cookies.
+    // If the request contains user-set cookies then, on a cross-host or
+    // cross-scheme redirect, we rewrite the redirect request to remove them.
+    // Similarly, if the request contains an explicit `Host` header then, on a
+    // cross-origin redirect (host, port, or scheme change), we remove it so
+    // `NSURLSession` regenerates `Host` from the redirect URL.
     //
-    // `hasUserCookieHeader` tracks whether there are remaining user-set cookies
-    // (in a redirect chain, a previous redirect may have dropped them).
+    // These flags track whether the headers are still present (in a redirect
+    // chain, an earlier redirect may have already dropped them).
     var hasUserCookieHeader = request.headers.keys.any(_isCookieHeader);
+    var hasUserHostHeader = request.headers.keys.any(_isHostHeader);
     // Set if `_onChallenge` cancels a challenge or throws.
     Object? challengeError;
     StackTrace? challengeErrorStackTrace;
@@ -560,18 +564,30 @@ class CupertinoClient extends BaseClient {
               ),
             );
           }
-          if (hasUserCookieHeader &&
-              (redirectUrl.host != previousUrl.host ||
-                  redirectUrl.scheme != previousUrl.scheme)) {
-            hasUserCookieHeader = false;
-            final headers = newRequest.allHttpHeaderFields;
-            if (headers != null && headers.keys.any(_isCookieHeader)) {
+          final isCrossHostOrScheme =
+              redirectUrl.host != previousUrl.host ||
+              redirectUrl.scheme != previousUrl.scheme;
+          final dropCookies = hasUserCookieHeader && isCrossHostOrScheme;
+          final dropHost =
+              hasUserHostHeader &&
+              (isCrossHostOrScheme || redirectUrl.port != previousUrl.port);
+          if (dropCookies || dropHost) {
+            final copy = newRequest.mutableCopy();
+            if (dropCookies) {
+              hasUserCookieHeader = false;
               // `NSURLSession` inserts its own cookies after `onRedirect`
               // returns so unconditionally removing all cookie headers is safe.
-              return newRequest.mutableCopy()
+              copy
                 ..setValueForHttpHeaderField('Cookie', null)
                 ..setValueForHttpHeaderField('Cookie2', null);
             }
+            if (dropHost) {
+              hasUserHostHeader = false;
+              // `NSURLSession` regenerates `Host` from the redirect URL when no
+              // explicit `Host` header is present.
+              copy.setValueForHttpHeaderField('Host', null);
+            }
+            return copy;
           }
           return newRequest;
         },
@@ -666,6 +682,8 @@ class CupertinoClient extends BaseClient {
     'cookie' || 'cookie2' => true,
     _ => false,
   };
+
+  static bool _isHostHeader(String name) => name.toLowerCase() == 'host';
 }
 
 /// A test-only class that makes the [HttpClientRequestProfile] data available.
