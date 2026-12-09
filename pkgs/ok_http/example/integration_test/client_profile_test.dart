@@ -222,7 +222,17 @@ void main() {
       setUpAll(() async {
         successServer = (await HttpServer.bind('localhost', 0))
           ..listen((request) async {
+            await request.drain<void>();
             if (request.requestedUri.pathSegments.isEmpty) {
+              unawaited(request.response.close());
+            } else if (request.requestedUri.pathSegments.last == 'post-307') {
+              unawaited(request.response.redirect(
+                  successServerUri.replace(path: '/1'),
+                  status: HttpStatus.temporaryRedirect));
+            } else if (request.requestedUri.pathSegments.last == 'relative') {
+              request.response
+                ..statusCode = HttpStatus.found
+                ..headers.set('location', '/');
               unawaited(request.response.close());
             } else {
               final n = int.parse(request.requestedUri.pathSegments.last);
@@ -270,6 +280,50 @@ void main() {
             method: 'GET',
             location: successServerUri.replace(path: '/').toString(),
           )
+        ]);
+      });
+
+      test('follow POST redirects', () async {
+        final client = OkHttpClientWithProfile();
+        addTearDown(client.close);
+        final response = await client
+            .send(Request('POST', successServerUri.replace(path: '/post-307'))
+              ..body = 'Hi'
+              ..followRedirects = true
+              ..maxRedirects = 4);
+        await response.stream.drain<void>();
+        profile = client.profile!;
+
+        expect(profile.responseData.redirects, [
+          HttpProfileRedirectData(
+            statusCode: 307,
+            method: 'POST',
+            location: successServerUri.replace(path: '/1').toString(),
+          ),
+          HttpProfileRedirectData(
+            statusCode: 302,
+            method: 'GET',
+            location: successServerUri.replace(path: '/').toString(),
+          ),
+        ]);
+      });
+
+      test('follow relative redirect', () async {
+        final client = OkHttpClientWithProfile();
+        addTearDown(client.close);
+        final response = await client
+            .send(Request('GET', successServerUri.replace(path: '/relative'))
+              ..followRedirects = true
+              ..maxRedirects = 1);
+        await response.stream.drain<void>();
+        profile = client.profile!;
+
+        expect(profile.responseData.redirects, [
+          HttpProfileRedirectData(
+            statusCode: 302,
+            method: 'GET',
+            location: successServerUri.replace(path: '/').toString(),
+          ),
         ]);
       });
 

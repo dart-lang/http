@@ -504,6 +504,7 @@ const _sensitiveRedirectHeaders = {
   'authorization',
   'cookie',
   'cookie2',
+  'host',
   'proxy-authorization',
 };
 
@@ -895,13 +896,12 @@ jb.UrlRequestCallbackProxy$UrlRequestCallbackInterface _urlRequestCallbacks(
           }
 
           final statusCode = responseInfo!.httpStatusCode;
-          final upperMethod = state.method.toUpperCase();
           final changeToGet =
               (statusCode == 303 &&
-                  upperMethod != 'GET' &&
-                  upperMethod != 'HEAD') ||
+                  state.method != 'GET' &&
+                  state.method != 'HEAD') ||
               ((statusCode == 301 || statusCode == 302) &&
-                  upperMethod == 'POST');
+                  state.method == 'POST');
           if (changeToGet) {
             state
               ..method = 'GET'
