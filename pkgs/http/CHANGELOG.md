@@ -1,4 +1,4 @@
-## 1.7.0-wip
+## 1.7.0
 
 * Add `retryDelay` callback to `RetryClient` to allow response-aware retry
   delays. When provided and returning a non-null `Duration`, the callback's
