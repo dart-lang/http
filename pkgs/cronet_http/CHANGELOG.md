@@ -1,4 +1,4 @@
-## 1.10.3-wip
+## 1.10.3
 
 * Improve download performance by increasing the read buffer size.
 * Strip sensitive request headers (`Authorization`, `Cookie`, `Cookie2`,
