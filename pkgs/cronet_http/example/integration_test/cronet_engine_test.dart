@@ -3,8 +3,10 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cronet_http/cronet_http.dart';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:test/test.dart';
@@ -207,6 +209,137 @@ void testDnsOptions() {
   });
 }
 
+/// Returns the length of the DER header and the length of the content of the
+/// element at [offset].
+(int, int) _derElement(Uint8List der, int offset) {
+  final first = der[offset + 1];
+  if (first < 0x80) return (2, first);
+  final lengthBytes = first & 0x7f;
+  var length = 0;
+  for (var i = 0; i < lengthBytes; ++i) {
+    length = (length << 8) | der[offset + 2 + i];
+  }
+  return (2 + lengthBytes, length);
+}
+
+/// Returns the SHA-256 hash of the Subject Public Key Info of the leaf
+/// certificate that [host] presents.
+Future<Uint8List> _spkiSha256(String host) async {
+  final socket = await SecureSocket.connect(host, 443);
+  final Uint8List der;
+  try {
+    final certificate = socket.peerCertificate;
+    if (certificate == null) {
+      throw StateError('No peer certificate found for $host');
+    }
+    der = certificate.der;
+  } finally {
+    await socket.close();
+  }
+
+  // Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version,
+  //   serialNumber, signature, issuer, validity, subject,
+  //   subjectPublicKeyInfo, ... } ... }
+  var offset = _derElement(der, 0).$1; // Into the certificate.
+  offset += _derElement(der, offset).$1; // Into tbsCertificate.
+  if (der[offset] == 0xa0) {
+    final (header, length) = _derElement(der, offset);
+    offset += header + length; // Skip the version.
+  }
+  for (var i = 0; i < 5; ++i) {
+    final (header, length) = _derElement(der, offset);
+    offset += header + length; // Skip serialNumber to subject.
+  }
+  final (header, length) = _derElement(der, offset);
+  final spki = der.sublist(offset, offset + header + length);
+  return Uint8List.fromList(sha256.convert(spki).bytes);
+}
+
+void testPublicKeyPins() {
+  group('publicKeyPins', () {
+    final wrongPin = Uint8List(32);
+    final expirationDate = DateTime.now().add(const Duration(days: 1));
+
+    test('pin of the wrong length', () {
+      expect(
+        () => CronetEngine.build(
+          publicKeyPins: [
+            PublicKeyPins(
+              host: 'example.com',
+              pinsSha256: [Uint8List(31)],
+              expirationDate: expirationDate,
+            ),
+          ],
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('pins for another host', () async {
+      final server = (await HttpServer.bind('localhost', 0))
+        ..listen((request) async {
+          await request.drain<void>();
+          await request.response.close();
+        });
+      addTearDown(server.close);
+
+      final engine = CronetEngine.build(
+        enablePublicKeyPinningBypassForLocalTrustAnchors: false,
+        publicKeyPins: [
+          PublicKeyPins(
+            host: 'example.com',
+            pinsSha256: [wrongPin],
+            includeSubdomains: true,
+            expirationDate: expirationDate,
+          ),
+        ],
+      );
+      final client = CronetClient.fromCronetEngine(engine, closeEngine: true);
+      addTearDown(client.close);
+      final response = await client.get(
+        Uri.parse('http://localhost:${server.port}'),
+      );
+      expect(response.statusCode, 200);
+    });
+
+    test('wrong pin', () async {
+      final engine = CronetEngine.build(
+        enablePublicKeyPinningBypassForLocalTrustAnchors: false,
+        publicKeyPins: [
+          PublicKeyPins(
+            host: 'example.com',
+            pinsSha256: [wrongPin],
+            expirationDate: expirationDate,
+          ),
+        ],
+      );
+      final client = CronetClient.fromCronetEngine(engine, closeEngine: true);
+      addTearDown(client.close);
+      await expectLater(
+        client.get(Uri.https('example.com')),
+        throwsA(isA<ClientException>()),
+      );
+    }, skip: 'requires internet access');
+
+    test('right pin among wrong ones', () async {
+      final engine = CronetEngine.build(
+        enablePublicKeyPinningBypassForLocalTrustAnchors: false,
+        publicKeyPins: [
+          PublicKeyPins(
+            host: 'example.com',
+            pinsSha256: [wrongPin, await _spkiSha256('example.com')],
+            expirationDate: expirationDate,
+          ),
+        ],
+      );
+      final client = CronetClient.fromCronetEngine(engine, closeEngine: true);
+      addTearDown(client.close);
+      final response = await client.get(Uri.https('example.com'));
+      expect(response.statusCode, 200);
+    }, skip: 'requires internet access');
+  });
+}
+
 void testNetLog() {
   group('net log', () {
     late HttpServer server;
@@ -287,6 +420,7 @@ void main() {
   testUserAgent();
   testQuicHints();
   testDnsOptions();
+  testPublicKeyPins();
   testNetLog();
   testEngineClose();
 }
