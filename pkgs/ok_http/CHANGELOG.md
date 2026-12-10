@@ -1,4 +1,4 @@
-## 0.1.1-wip
+## 0.1.1
 
 - Update example to fetch and display scores of package:ok_http from pub.dev.
 - Migrate to Built-in Kotlin to support AGP 9.
