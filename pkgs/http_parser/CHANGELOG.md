@@ -1,4 +1,4 @@
-## 4.1.3-wip
+## 4.1.3
 
 * **BREAKING:** Apply the RFC 9110 50-year rule when parsing RFC 850 dates.
   Previously, two-digit years were always interpreted as years between 1900
