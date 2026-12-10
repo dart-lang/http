@@ -38,11 +38,19 @@ class FrameWriter {
   /// in the output (see [BufferedBytesWriter.chunksAdded]).
   final _queuedReplyFrames = ListQueue<int>();
 
+  /// Called with the error [writeWindowUpdate] would otherwise throw.
+  final void Function(EnhanceYourCalmException error)? _onWindowUpdateDropped;
+
+  /// With [onWindowUpdateDropped], [writeWindowUpdate] drops a WINDOW_UPDATE
+  /// frame that would exceed [maxQueuedReplyFrames] and reports the error to
+  /// it, instead of throwing.
   FrameWriter(
     this._hpackEncoder,
     StreamSink<List<int>> outgoing,
-    this._peerSettings,
-  ) : _outWriter = BufferedBytesWriter(outgoing);
+    this._peerSettings, {
+    void Function(EnhanceYourCalmException error)? onWindowUpdateDropped,
+  }) : _outWriter = BufferedBytesWriter(outgoing),
+       _onWindowUpdateDropped = onWindowUpdateDropped;
 
   /// A indicator whether writes would be buffered.
   BufferIndicator get bufferIndicator => _outWriter.bufferIndicator;
@@ -332,6 +340,20 @@ class FrameWriter {
     _writeData(buffer);
   }
 
+  /// Writes a `WINDOW_UPDATE` frame, counting it against
+  /// [maxQueuedReplyFrames] so a peer that sends `DATA` without reading our
+  /// `WINDOW_UPDATE` replies cannot buffer them without bound.
+  ///
+  /// If the transport has not taken the last [maxQueuedReplyFrames] replies
+  /// yet, the frame is not written. The [EnhanceYourCalmException] is passed
+  /// to the `onWindowUpdateDropped` callback of this writer, or thrown if
+  /// there is none.
+  ///
+  /// The other replies are only written while a frame of the peer is handled,
+  /// where the connection catches the exception. A WINDOW_UPDATE is also
+  /// written when the application consumes or discards data: when it resumes
+  /// or cancels the subscription of a stream, or terminates one. An exception
+  /// thrown there would reach the application instead.
   void writeWindowUpdate(int sizeIncrement, {int streamId = 0}) {
     var type = FrameType.WINDOW_UPDATE;
     var flags = 0;
@@ -346,7 +368,13 @@ class FrameWriter {
 
     setInt32(buffer, offset, sizeIncrement);
 
-    _writeData(buffer);
+    try {
+      _writeReplyFrame(buffer);
+    } on EnhanceYourCalmException catch (error) {
+      final onWindowUpdateDropped = _onWindowUpdateDropped;
+      if (onWindowUpdateDropped == null) rethrow;
+      onWindowUpdateDropped(error);
+    }
   }
 
   void _writeData(List<int> bytes) {
