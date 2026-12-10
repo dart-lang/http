@@ -393,16 +393,16 @@ class CupertinoClient extends BaseClient {
     // `NSURLSessionConfiguration.HTTPCookieStorage` and
     // `NSURLSessionConfiguration.HTTPShouldSetCookies`.
     //
-    // If the request contains user-set cookies then, on a cross-host or
-    // cross-scheme redirect, we rewrite the redirect request to remove them.
-    // Similarly, if the request contains an explicit `Host` header then, on a
-    // cross-origin redirect (host, port, or scheme change), we remove it so
-    // `NSURLSession` regenerates `Host` from the redirect URL.
+    // On a cross-origin redirect (scheme, host, or port change), we rewrite
+    // the redirect request to remove user-set `Cookie`, `Cookie2`, and `Host`
+    // headers so cookies are not leaked and `NSURLSession` regenerates `Host`
+    // from the redirect URL.
     //
-    // These flags track whether the headers are still present (in a redirect
-    // chain, an earlier redirect may have already dropped them).
-    var hasUserCookieHeader = request.headers.keys.any(_isCookieHeader);
-    var hasUserHostHeader = request.headers.keys.any(_isHostHeader);
+    // This flag tracks whether any of these headers are still present (in a
+    // redirect chain, an earlier redirect may have already dropped them).
+    var hasSensitiveHeader = request.headers.keys.any(
+      _isUnstrippedSensitiveHeader,
+    );
     // Set if `_onChallenge` cancels a challenge or throws.
     Object? challengeError;
     StackTrace? challengeErrorStackTrace;
@@ -564,30 +564,19 @@ class CupertinoClient extends BaseClient {
               ),
             );
           }
-          final isCrossHostOrScheme =
+          final isCrossOrigin =
               redirectUrl.host != previousUrl.host ||
-              redirectUrl.scheme != previousUrl.scheme;
-          final dropCookies = hasUserCookieHeader && isCrossHostOrScheme;
-          final dropHost =
-              hasUserHostHeader &&
-              (isCrossHostOrScheme || redirectUrl.port != previousUrl.port);
-          if (dropCookies || dropHost) {
-            final copy = newRequest.mutableCopy();
-            if (dropCookies) {
-              hasUserCookieHeader = false;
-              // `NSURLSession` inserts its own cookies after `onRedirect`
-              // returns so unconditionally removing all cookie headers is safe.
-              copy
-                ..setValueForHttpHeaderField('Cookie', null)
-                ..setValueForHttpHeaderField('Cookie2', null);
-            }
-            if (dropHost) {
-              hasUserHostHeader = false;
-              // `NSURLSession` regenerates `Host` from the redirect URL when no
-              // explicit `Host` header is present.
-              copy.setValueForHttpHeaderField('Host', null);
-            }
-            return copy;
+              redirectUrl.scheme != previousUrl.scheme ||
+              redirectUrl.port != previousUrl.port;
+          if (isCrossOrigin && hasSensitiveHeader) {
+            hasSensitiveHeader = false;
+            // `NSURLSession` inserts its own cookies and regenerates `Host`
+            // from the redirect URL after `onRedirect` returns, so
+            // unconditionally removing these headers is safe.
+            return newRequest.mutableCopy()
+              ..setValueForHttpHeaderField('Cookie', null)
+              ..setValueForHttpHeaderField('Cookie2', null)
+              ..setValueForHttpHeaderField('Host', null);
           }
           return newRequest;
         },
@@ -678,12 +667,13 @@ class CupertinoClient extends BaseClient {
     return headers;
   }
 
-  static bool _isCookieHeader(String name) => switch (name.toLowerCase()) {
-    'cookie' || 'cookie2' => true,
-    _ => false,
-  };
-
-  static bool _isHostHeader(String name) => name.toLowerCase() == 'host';
+  /// Whether [name] is a sensitive header that is not stripped by
+  /// `NSURLSession` on cross-origin redirects.
+  static bool _isUnstrippedSensitiveHeader(String name) =>
+      switch (name.toLowerCase()) {
+        'cookie' || 'cookie2' || 'host' => true,
+        _ => false,
+      };
 }
 
 /// A test-only class that makes the [HttpClientRequestProfile] data available.

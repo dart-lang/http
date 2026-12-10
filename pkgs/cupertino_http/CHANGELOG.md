@@ -3,10 +3,8 @@
 * Add `URLRequest.mutableCopy`.
 * Allow `MutableURLRequest.setValueForHttpHeaderField` to take a `null` value
   indicating that the field should be removed.
-* Fix a bug where user-provided `Cookie` and `Cookie2` headers were preserved
-  on redirects to a different host or scheme.
-* Fix a bug where a user-provided `Host` header was preserved on cross-origin
-  redirects (when the scheme, host, or port changes).
+* Fix a bug where user-provided `Cookie`, `Cookie2`, and `Host` headers were
+  preserved on cross-origin redirects (when the scheme, host, or port changes).
 
 ## 3.2.0
 

@@ -232,10 +232,10 @@ void testRedirect(Client Function() clientFactory,
       // running on another port of the same server.
       //
       // So the behavior that we test is:
-      // - if a redirect changes hosts (e.g., localhost -> 127.0.0.1) then it
-      //   MUST drop headers with security implications.
-      // - if a redirect changes ports then it MUST drop headers with security
-      //   implications, except for cookies which MAY be dropped
+      // - if a redirect changes origin (host, port, or scheme) then it MUST
+      //   drop user-provided headers with security implications (stored
+      //   cookies in a cookie jar may still be sent across ports per
+      //   RFC 6265, 8.5)
       // - an explicit `Host` header MUST be updated to the redirect target
       // - headers with no security implications MUST NOT be dropped during
       //   redirect
@@ -290,8 +290,10 @@ void testRedirect(Client Function() clientFactory,
           expect(server2, 'server2');
           expect(headers2, containsPair('host', [localhost2]));
           expect(headers2, containsPair('hello', ['world']));
-          // Cookies may or may not be preserved.
           expect(headers2, isNot(contains('authorization')));
+          expect(headers2,
+              isNot(containsPair('cookie', contains(contains('foo=bar')))));
+          expect(headers2, isNot(contains('cookie2')));
           expect(
               skip: 'enable this test when `package:http` requires Dart >=3.13',
               headers2,
