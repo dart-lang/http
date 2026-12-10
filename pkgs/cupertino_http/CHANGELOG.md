@@ -1,3 +1,11 @@
+## 3.3.0-wip
+
+* Add `URLRequest.mutableCopy`.
+* Allow `MutableURLRequest.setValueForHttpHeaderField` to take a `null` value
+  indicating that the field should be removed.
+* Fix a bug where user-provided `Cookie`, `Cookie2`, and `Host` headers were
+  preserved on cross-origin redirects (when the scheme, host, or port changes).
+
 ## 3.2.0
 
 * Add support for handling authentication challenges, such as TLS server

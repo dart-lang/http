@@ -1525,6 +1525,12 @@ class URLRequest extends _ObjectHolder<ncb.NSURLRequest> {
     return _nsurlToUri(nsUrl);
   }
 
+  /// Returns a mutable copy of this request.
+  ///
+  /// See [NSObject.mutableCopy](https://developer.apple.com/documentation/objectivec/nsobject-swift.class/mutablecopy()).
+  MutableURLRequest mutableCopy() =>
+      MutableURLRequest._(ncb.NSMutableURLRequest.as(_nsObject.mutableCopy()));
+
   @override
   String toString() =>
       '[URLRequest '
@@ -1582,11 +1588,13 @@ class MutableURLRequest extends URLRequest {
 
   /// Set the value of a header field.
   ///
+  /// If [value] is `null`, the header field is removed.
+  ///
   /// See [NSMutableURLRequest setValue:forHTTPHeaderField:](https://developer.apple.com/documentation/foundation/nsmutableurlrequest/1408793-setvalue)
-  void setValueForHttpHeaderField(String value, String field) {
+  void setValueForHttpHeaderField(String field, String? value) {
     _mutableUrlRequest.setValue(
-      field.toNSString(),
-      forHTTPHeaderField: value.toNSString(),
+      value?.toNSString(),
+      forHTTPHeaderField: field.toNSString(),
     );
   }
 

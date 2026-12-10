@@ -386,6 +386,23 @@ class CupertinoClient extends BaseClient {
     var cancelled = false;
     var numRedirects = 0;
     Uri? lastRedirectUrl;
+
+    // `NSURLSession` does not automatically drop explicitly set `Cookie`,
+    // `Cookie2`, or `Host` headers across redirects. It may also add its own
+    // cookies, depending on the values of
+    // `NSURLSessionConfiguration.HTTPCookieStorage` and
+    // `NSURLSessionConfiguration.HTTPShouldSetCookies`.
+    //
+    // On a cross-origin redirect (scheme, host, or port change), we rewrite
+    // the redirect request to remove user-set `Cookie`, `Cookie2`, and `Host`
+    // headers so cookies are not leaked and `NSURLSession` regenerates `Host`
+    // from the redirect URL.
+    //
+    // This flag tracks whether any of these headers are still present (in a
+    // redirect chain, an earlier redirect may have already dropped them).
+    var hasSensitiveHeader = request.headers.keys.any(
+      _isUnstrippedSensitiveHeader,
+    );
     // Set if `_onChallenge` cancels a challenge or throws.
     Object? challengeError;
     StackTrace? challengeErrorStackTrace;
@@ -530,22 +547,38 @@ class CupertinoClient extends BaseClient {
           dataController.close();
           _tasks.remove(task.taskIdentifier)!.complete();
         },
-        onRedirect: (session, task, response, request) {
+        onRedirect: (session, task, response, newRequest) {
           numRedirects += 1;
           if (numRedirects > maxRedirects) {
             return null;
           }
-          lastRedirectUrl = request.url;
+          final previousUrl = lastRedirectUrl ?? requestUrl;
+          final redirectUrl = newRequest.url!;
+          lastRedirectUrl = redirectUrl;
           if (profile != null) {
             profile.responseData.addRedirect(
               HttpProfileRedirectData(
                 statusCode: response.statusCode,
-                method: request.httpMethod,
-                location: request.url!.toString(),
+                method: newRequest.httpMethod,
+                location: redirectUrl.toString(),
               ),
             );
           }
-          return request;
+          final isCrossOrigin =
+              redirectUrl.host != previousUrl.host ||
+              redirectUrl.scheme != previousUrl.scheme ||
+              redirectUrl.port != previousUrl.port;
+          if (isCrossOrigin && hasSensitiveHeader) {
+            hasSensitiveHeader = false;
+            // `NSURLSession` inserts its own cookies and regenerates `Host`
+            // from the redirect URL after `onRedirect` returns, so
+            // unconditionally removing these headers is safe.
+            return newRequest.mutableCopy()
+              ..setValueForHttpHeaderField('Cookie', null)
+              ..setValueForHttpHeaderField('Cookie2', null)
+              ..setValueForHttpHeaderField('Host', null);
+          }
+          return newRequest;
         },
       );
       abortHandler?.setHandler(() {
@@ -633,6 +666,14 @@ class CupertinoClient extends BaseClient {
     }
     return headers;
   }
+
+  /// Whether [name] is a sensitive header that is not stripped by
+  /// `NSURLSession` on cross-origin redirects.
+  static bool _isUnstrippedSensitiveHeader(String name) =>
+      switch (name.toLowerCase()) {
+        'cookie' || 'cookie2' || 'host' => true,
+        _ => false,
+      };
 }
 
 /// A test-only class that makes the [HttpClientRequestProfile] data available.
