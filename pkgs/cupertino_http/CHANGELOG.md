@@ -1,4 +1,4 @@
-## 3.3.0-wip
+## 3.3.0
 
 * Add `URLRequest.mutableCopy`.
 * Allow `MutableURLRequest.setValueForHttpHeaderField` to take a `null` value
