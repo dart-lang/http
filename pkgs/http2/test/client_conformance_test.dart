@@ -11,7 +11,7 @@ import 'package:http/io_client.dart';
 import 'package:http2/src/http2_client.dart';
 import 'package:http2/transport.dart';
 import 'package:http_client_conformance_tests/http_client_conformance_tests.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 class Http2ProxyServer {
   final SecureServerSocket _socket;
@@ -27,14 +27,10 @@ class Http2ProxyServer {
   }
 
   static Future<Http2ProxyServer> start() async {
-    final context =
-        SecurityContext()
-          ..useCertificateChain('test/certificates/server_chain.pem')
-          ..usePrivateKey(
-            'test/certificates/server_key.pem',
-            password: 'dartdart',
-          )
-          ..setAlpnProtocols(['h2'], true);
+    final context = SecurityContext()
+      ..useCertificateChain('test/certificates/server_chain.pem')
+      ..usePrivateKey('test/certificates/server_key.pem', password: 'dartdart')
+      ..setAlpnProtocols(['h2'], true);
     final socket = await SecureServerSocket.bind('localhost', 0, context);
     return Http2ProxyServer._(socket);
   }

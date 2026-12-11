@@ -4,8 +4,10 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1;
+import 'package:test/scaffolding.dart';
 
 import 'helper.dart';
 
@@ -21,7 +23,7 @@ void main() {
         expectAsync1((TransportStream sStream) {
           sStream.incomingMessages.listen(
             expectAsync1((StreamMessage msg) {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
 
               var headersMsg = msg as HeadersStreamMessage;
               expectHeadersEqual(headersMsg.headers, expectedHeaders);
@@ -49,7 +51,7 @@ void main() {
         expectAsync1((TransportStream sStream) {
           sStream.incomingMessages.listen(
             expectAsync1((StreamMessage msg) {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
 
               var headersMsg = msg as HeadersStreamMessage;
               expectHeadersEqual(headersMsg.headers, expectedHeaders);
@@ -85,19 +87,19 @@ void main() {
             expectAsync1((StreamMessage msg) {
               if (isFirst) {
                 isFirst = false;
-                expect(msg, isA<HeadersStreamMessage>());
+                check(msg).isA<HeadersStreamMessage>();
 
                 var headersMsg = msg as HeadersStreamMessage;
                 expectHeadersEqual(headersMsg.headers, expectedHeaders);
               } else {
-                expect(msg, isA<DataStreamMessage>());
+                check(msg).isA<DataStreamMessage>();
 
                 var dataMsg = msg as DataStreamMessage;
                 receivedChunks.add(dataMsg.bytes);
               }
             }, count: 1 + chunks.length),
             onDone: expectAsync0(() {
-              expect(receivedChunks, chunks);
+              check(receivedChunks).deepEquals(chunks);
             }),
           );
           unawaited(sStream.outgoingMessages.close());
@@ -120,7 +122,7 @@ void main() {
         expectAsync1((TransportStream sStream) {
           sStream.incomingMessages.listen(
             expectAsync1((StreamMessage msg) {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
 
               var headersMsg = msg as HeadersStreamMessage;
               expectHeadersEqual(headersMsg.headers, expectedHeaders);
@@ -138,7 +140,7 @@ void main() {
 
       cStream.incomingMessages.listen(
         expectAsync1((StreamMessage msg) {
-          expect(msg, isA<HeadersStreamMessage>());
+          check(msg).isA<HeadersStreamMessage>();
 
           var headersMsg = msg as HeadersStreamMessage;
           expectHeadersEqual(headersMsg.headers, expectedHeaders);
@@ -157,7 +159,7 @@ void main() {
         expectAsync1((TransportStream sStream) {
           sStream.incomingMessages.listen(
             expectAsync1((StreamMessage msg) {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
 
               var headersMsg = msg as HeadersStreamMessage;
               expectHeadersEqual(headersMsg.headers, expectedHeaders);
@@ -178,7 +180,7 @@ void main() {
 
       cStream.incomingMessages.listen(
         expectAsync1((StreamMessage msg) {
-          expect(msg, isA<HeadersStreamMessage>());
+          check(msg).isA<HeadersStreamMessage>();
 
           var headersMsg = msg as HeadersStreamMessage;
           expectHeadersEqual(headersMsg.headers, expectedHeaders);
@@ -201,7 +203,7 @@ void main() {
         expectAsync1((TransportStream sStream) {
           sStream.incomingMessages.listen(
             expectAsync1((StreamMessage msg) {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
 
               var headersMsg = msg as HeadersStreamMessage;
               expectHeadersEqual(headersMsg.headers, expectedHeaders);
@@ -220,14 +222,10 @@ void main() {
       var i = 0;
       cStream.incomingMessages.listen(
         expectAsync1((StreamMessage msg) {
-          expect(
-            msg,
-            isA<DataStreamMessage>().having(
-              (m) => m.bytes,
-              'bytes',
-              chunks[i++],
-            ),
-          );
+          check(msg)
+              .isA<DataStreamMessage>()
+              .has('bytes', (m) => m.bytes)
+              .deepEquals(chunks[i++]);
         }, count: chunks.length),
       );
     });
@@ -248,22 +246,22 @@ void main() {
           expectAsync1((StreamMessage msg) {
             if (isFirst) {
               isFirst = false;
-              expect(msg, isA<HeadersStreamMessage>());
-              expect(msg.endStream, false);
+              check(msg).isA<HeadersStreamMessage>();
+              check(msg.endStream).isFalse;
 
               var headersMsg = msg as HeadersStreamMessage;
               expectHeadersEqual(headersMsg.headers, expectedHeaders);
             } else {
-              expect(msg, isA<DataStreamMessage>());
-              expect(msg.endStream, true);
-              expect(receivedChunk, null);
+              check(msg).isA<DataStreamMessage>();
+              check(msg.endStream).isTrue;
+              check(receivedChunk).isNull;
 
               var dataMsg = msg as DataStreamMessage;
               receivedChunk = dataMsg.bytes;
             }
           }, count: 2),
           onDone: expectAsync0(() {
-            expect(receivedChunk, chunk);
+            check(receivedChunk).isNotNull().deepEquals(chunk);
             sStream.sendData([2]);
             sStream.sendHeaders(expectedHeaders, endStream: true);
           }),
@@ -278,14 +276,14 @@ void main() {
     cStream.incomingMessages.listen(
       expectAsync1((StreamMessage msg) {
         if (isFirst) {
-          expect(msg, const TypeMatcher<DataStreamMessage>());
+          check(msg).isA<DataStreamMessage>();
           final data = msg as DataStreamMessage;
-          expect(data.bytes, [2]);
+          check(data.bytes).deepEquals([2]);
           isFirst = false;
         } else {
-          expect(msg, const TypeMatcher<HeadersStreamMessage>());
+          check(msg).isA<HeadersStreamMessage>();
           final trailer = msg as HeadersStreamMessage;
-          expect(trailer.endStream, true);
+          check(trailer.endStream).isTrue;
           expectHeadersEqual(trailer.headers, expectedHeaders);
         }
       }, count: 2),
