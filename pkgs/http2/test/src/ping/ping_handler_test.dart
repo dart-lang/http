@@ -4,12 +4,13 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/src/ping/ping_handler.dart';
+import 'package:http2/src/sync_errors.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
-
-import '../error_matchers.dart';
+import 'package:test/expect.dart' show expectAsync2;
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('ping-handler', () {
@@ -56,17 +57,16 @@ void main() {
       verify(writer.writePingFrame(1)).called(1);
 
       var header = FrameHeader(8, FrameType.PING, PingFrame.FLAG_ACK, 0);
-      expect(
+      check(
         () => pingHandler.processPingFrame(PingFrame(header, 2)),
-        throwsA(isProtocolException),
-      );
+      ).throws<ProtocolException>();
 
       // Ensure outstanding pings will be completed with an error once we call
       // `pingHandler.terminate()`.
       unawaited(
         future.catchError(
           expectAsync2((Object error, Object _) {
-            expect(error, 'hello world');
+            check(error).equals('hello world');
           }),
         ),
       );
@@ -79,13 +79,12 @@ void main() {
       var pingHandler = instantiateHandler(writer);
 
       pingHandler.terminate('hello world');
-      expect(
+      check(
         () => pingHandler.processPingFrame(
           PingFrame(FrameHeader(8, FrameType.PING, PingFrame.FLAG_ACK, 1), 1),
         ),
-        throwsA(isTerminatedException),
-      );
-      expect(pingHandler.ping(), throwsA(isTerminatedException));
+      ).throws<TerminatedException>();
+      await check(pingHandler.ping()).throws<TerminatedException>();
       verifyZeroInteractions(writer);
     });
 
@@ -94,10 +93,9 @@ void main() {
       var pingHandler = instantiateHandler(writer);
 
       var header = FrameHeader(8, FrameType.PING, PingFrame.FLAG_ACK, 1);
-      expect(
+      check(
         () => pingHandler.processPingFrame(PingFrame(header, 1)),
-        throwsA(isProtocolException),
-      );
+      ).throws<ProtocolException>();
       verifyZeroInteractions(writer);
     });
 
@@ -113,7 +111,7 @@ void main() {
 
       await pingStream.close();
 
-      expect(pings, [1, 2]);
+      check(pings).deepEquals([1, 2]);
     });
   });
 }

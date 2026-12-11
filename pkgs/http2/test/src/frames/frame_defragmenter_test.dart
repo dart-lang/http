@@ -2,12 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/frames/frame_defragmenter.dart';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/src/sync_errors.dart';
-import 'package:test/test.dart';
-
-import '../error_matchers.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('frames', () {
@@ -63,7 +62,7 @@ void main() {
 
       test('unknown-frame', () {
         var defrag = FrameDefragmenter();
-        expect(defrag.tryDefragmentFrame(unknownFrame()) is UnknownFrame, true);
+        check(defrag.tryDefragmentFrame(unknownFrame())).isA<UnknownFrame>();
       });
 
       test('fragmented-headers-frame', () {
@@ -73,14 +72,14 @@ void main() {
         var f2 = continuationFrame([4, 5, 6], fragmented: true);
         var f3 = continuationFrame([7, 8, 9], fragmented: false);
 
-        expect(defrag.tryDefragmentFrame(f1), isNull);
-        expect(defrag.tryDefragmentFrame(f2), isNull);
+        check(defrag.tryDefragmentFrame(f1)).isNull;
+        check(defrag.tryDefragmentFrame(f2)).isNull;
         var h = defrag.tryDefragmentFrame(f3) as HeadersFrame;
-        expect(h.hasEndHeadersFlag, isTrue);
-        expect(h.hasEndStreamFlag, isFalse);
-        expect(h.hasPaddedFlag, isFalse);
-        expect(h.padLength, 0);
-        expect(h.headerBlockFragment, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        check(h.hasEndHeadersFlag).isTrue;
+        check(h.hasEndStreamFlag).isFalse;
+        check(h.hasPaddedFlag).isFalse;
+        check(h.padLength).equals(0);
+        check(h.headerBlockFragment).deepEquals([1, 2, 3, 4, 5, 6, 7, 8, 9]);
       });
 
       test('fragmented-push-promise-frame', () {
@@ -90,13 +89,13 @@ void main() {
         var f2 = continuationFrame([4, 5, 6], fragmented: true);
         var f3 = continuationFrame([7, 8, 9], fragmented: false);
 
-        expect(defrag.tryDefragmentFrame(f1), isNull);
-        expect(defrag.tryDefragmentFrame(f2), isNull);
+        check(defrag.tryDefragmentFrame(f1)).isNull;
+        check(defrag.tryDefragmentFrame(f2)).isNull;
         var h = defrag.tryDefragmentFrame(f3) as PushPromiseFrame;
-        expect(h.hasEndHeadersFlag, isTrue);
-        expect(h.hasPaddedFlag, isFalse);
-        expect(h.padLength, 0);
-        expect(h.headerBlockFragment, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        check(h.hasEndHeadersFlag).isTrue;
+        check(h.hasPaddedFlag).isFalse;
+        check(h.padLength).equals(0);
+        check(h.headerBlockFragment).deepEquals([1, 2, 3, 4, 5, 6, 7, 8, 9]);
       });
 
       test('fragmented-headers-frame--wrong-id', () {
@@ -105,11 +104,8 @@ void main() {
         var f1 = headersFrame([1, 2, 3], fragmented: true, streamId: 1);
         var f2 = continuationFrame([4, 5, 6], fragmented: true, streamId: 2);
 
-        expect(defrag.tryDefragmentFrame(f1), isNull);
-        expect(
-          () => defrag.tryDefragmentFrame(f2),
-          throwsA(isProtocolException),
-        );
+        check(defrag.tryDefragmentFrame(f1)).isNull;
+        check(() => defrag.tryDefragmentFrame(f2)).throws<ProtocolException>();
       });
 
       test('fragmented-push-promise-frame', () {
@@ -118,11 +114,8 @@ void main() {
         var f1 = pushPromiseFrame([1, 2, 3], fragmented: true, streamId: 1);
         var f2 = continuationFrame([4, 5, 6], fragmented: true, streamId: 2);
 
-        expect(defrag.tryDefragmentFrame(f1), isNull);
-        expect(
-          () => defrag.tryDefragmentFrame(f2),
-          throwsA(isProtocolException),
-        );
+        check(defrag.tryDefragmentFrame(f1)).isNull;
+        check(() => defrag.tryDefragmentFrame(f2)).throws<ProtocolException>();
       });
 
       test('fragmented-headers-frame--no-continuation-frame', () {
@@ -131,11 +124,8 @@ void main() {
         var f1 = headersFrame([1, 2, 3], fragmented: true);
         var f2 = unknownFrame();
 
-        expect(defrag.tryDefragmentFrame(f1), isNull);
-        expect(
-          () => defrag.tryDefragmentFrame(f2),
-          throwsA(isProtocolException),
-        );
+        check(defrag.tryDefragmentFrame(f1)).isNull;
+        check(() => defrag.tryDefragmentFrame(f2)).throws<ProtocolException>();
       });
 
       test('fragmented-push-promise-no-continuation-frame', () {
@@ -144,77 +134,65 @@ void main() {
         var f1 = pushPromiseFrame([1, 2, 3], fragmented: true);
         var f2 = unknownFrame();
 
-        expect(defrag.tryDefragmentFrame(f1), isNull);
-        expect(
-          () => defrag.tryDefragmentFrame(f2),
-          throwsA(isProtocolException),
-        );
+        check(defrag.tryDefragmentFrame(f1)).isNull;
+        check(() => defrag.tryDefragmentFrame(f2)).throws<ProtocolException>();
       });
 
       test('push-without-headres-or-push-promise-frame', () {
         var defrag = FrameDefragmenter();
 
         var f1 = continuationFrame([4, 5, 6], fragmented: true, streamId: 1);
-        expect(defrag.tryDefragmentFrame(f1), equals(f1));
+        check(defrag.tryDefragmentFrame(f1)).equals(f1);
       });
 
       test('allows a compressed field block at the exact byte limit', () {
         var defrag = FrameDefragmenter(maxHeaderBlockSize: 6);
 
-        expect(
+        check(
           defrag.tryDefragmentFrame(headersFrame([1, 2, 3, 4, 5, 6])),
-          isA<HeadersFrame>(),
-        );
+        ).isA<HeadersFrame>();
       });
 
       test('rejects a compressed field block one byte over the limit', () {
         var defrag = FrameDefragmenter(maxHeaderBlockSize: 5);
 
-        expect(
+        check(
           () => defrag.tryDefragmentFrame(headersFrame([1, 2, 3, 4, 5, 6])),
-          throwsA(isA<HeaderBlockProcessingException>()),
-        );
+        ).throws<HeaderBlockProcessingException>();
       });
 
       test('enforces the byte limit while receiving continuations', () {
         var defrag = FrameDefragmenter(maxHeaderBlockSize: 6);
 
-        expect(
+        check(
           defrag.tryDefragmentFrame(headersFrame([1, 2, 3], fragmented: true)),
-          isNull,
-        );
-        expect(
+        ).isNull;
+        check(
           defrag.tryDefragmentFrame(
             continuationFrame([4, 5, 6], fragmented: true),
           ),
-          isNull,
-        );
-        expect(
+        ).isNull;
+        check(
           () => defrag.tryDefragmentFrame(continuationFrame([7])),
-          throwsA(isA<HeaderBlockProcessingException>()),
-        );
-        expect(defrag.isDefragmenting, isFalse);
+        ).throws<HeaderBlockProcessingException>();
+        check(defrag.isDefragmenting).isFalse;
       });
 
       test('enforces the continuation frame count', () {
         var defrag = FrameDefragmenter(maxContinuationFrames: 2);
 
-        expect(
+        check(
           defrag.tryDefragmentFrame(headersFrame([1], fragmented: true)),
-          isNull,
-        );
-        expect(
+        ).isNull;
+        check(
           defrag.tryDefragmentFrame(continuationFrame([2], fragmented: true)),
-          isNull,
-        );
-        expect(
+        ).isNull;
+        check(
           defrag.tryDefragmentFrame(continuationFrame([3], fragmented: true)),
-          isNull,
-        );
-        expect(
+        ).isNull;
+        check(
           () => defrag.tryDefragmentFrame(continuationFrame([4])),
-          throwsA(isA<HeaderBlockProcessingException>()),
-        );
+        ).throws<HeaderBlockProcessingException>();
       });
 
       test('combines many small continuations once at completion', () {
@@ -222,20 +200,20 @@ void main() {
           maxHeaderBlockSize: 65,
           maxContinuationFrames: 64,
         );
-        expect(
+        check(
           defrag.tryDefragmentFrame(headersFrame([0], fragmented: true)),
-          isNull,
-        );
+        ).isNull;
         for (var i = 1; i < 64; i++) {
-          expect(
+          check(
             defrag.tryDefragmentFrame(continuationFrame([i], fragmented: true)),
-            isNull,
-          );
+          ).isNull;
         }
         final result =
             defrag.tryDefragmentFrame(continuationFrame([64])) as HeadersFrame;
 
-        expect(result.headerBlockFragment, List<int>.generate(65, (i) => i));
+        check(
+          result.headerBlockFragment,
+        ).deepEquals(List<int>.generate(65, (i) => i));
       });
     });
   });

@@ -148,11 +148,10 @@ class Http2Client extends BaseClient {
       await Future.any([
         transport.onInitialPeerSettingsReceived,
         died.future.then<void>(
-          (_) =>
-              throw ClientException(
-                'The connection closed before the peer sent its initial '
-                'SETTINGS frame.',
-              ),
+          (_) => throw ClientException(
+            'The connection closed before the peer sent its initial '
+            'SETTINGS frame.',
+          ),
         ),
       ]).timeout(settingsTimeout);
     } catch (_) {
@@ -181,8 +180,9 @@ class Http2Client extends BaseClient {
     if (!transport.isOpen) throw const _ConnectionClosedByPeer();
 
     final rawPath = request.url.path.isEmpty ? '/' : request.url.path;
-    final path =
-        request.url.hasQuery ? '$rawPath?${request.url.query}' : rawPath;
+    final path = request.url.hasQuery
+        ? '$rawPath?${request.url.query}'
+        : rawPath;
 
     final stream = transport.makeRequest([
       Header.ascii(':method', request.method),
@@ -261,10 +261,9 @@ class Http2Client extends BaseClient {
       },
       onError: (Object error, StackTrace stackTrace) {
         if (_isConnectionFailure(transport, error)) lease.markFailed();
-        final failure =
-            error is ClientException
-                ? error
-                : ClientException('$error', request.url);
+        final failure = error is ClientException
+            ? error
+            : ClientException('$error', request.url);
         if (!statusCompleter.isCompleted) {
           statusCompleter.completeError(failure, stackTrace);
         }

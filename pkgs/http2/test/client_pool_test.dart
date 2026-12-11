@@ -5,10 +5,11 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/client_pool.dart';
 import 'package:http2/src/connection.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'pool_mocks.mocks.dart';
 
@@ -67,12 +68,12 @@ void main() {
       final pool = _pool(_Connections(), maxConcurrentStreams: 2);
       final completers = List.generate(3, (_) => Completer<void>());
 
-      expect(pool.size, 0);
+      check(pool.size).equals(0);
       unawaited(pool.run((_) => completers[0].future));
       unawaited(pool.run((_) => completers[1].future));
-      expect(pool.size, 1);
+      check(pool.size).equals(1);
       unawaited(pool.run((_) => completers[2].future));
-      expect(pool.size, 2);
+      check(pool.size).equals(2);
 
       for (final c in completers) {
         c.complete();
@@ -85,13 +86,13 @@ void main() {
 
       final first = pool.run((_) => completers[0].future);
       unawaited(pool.run((_) => completers[1].future));
-      expect(pool.size, 1);
+      check(pool.size).equals(1);
 
       completers[0].complete();
       await first;
 
       unawaited(pool.run((_) => completers[2].future));
-      expect(pool.size, 1);
+      check(pool.size).equals(1);
 
       completers[1].complete();
       completers[2].complete();
@@ -114,14 +115,14 @@ void main() {
       run(1);
       run(2); // Connection 0 is full - this should dial connection 1.
       await pumpEventQueue();
-      expect(used, [0, 0, 1]);
+      check(used).deepEquals([0, 0, 1]);
 
       completers[0].complete();
       await pumpEventQueue();
 
       run(3); // Connection 0 has a free slot and is the most-loaded option.
       await pumpEventQueue();
-      expect(used, [0, 0, 1, 0]);
+      check(used).deepEquals([0, 0, 1, 0]);
 
       completers[1].complete();
       completers[2].complete();
@@ -145,7 +146,7 @@ void main() {
         return Future<void>.value();
       });
 
-      expect(used, [0, 1]);
+      check(used).deepEquals([0, 1]);
     });
 
     test('closes-connections-after-success', () async {
@@ -162,14 +163,14 @@ void main() {
         pool.run((_) => completers[2].future),
         pool.run((_) => completers[3].future),
       ];
-      expect(pool.size, 2);
+      check(pool.size).equals(2);
 
       for (final c in completers) {
         c.complete();
       }
       await Future.wait(ops);
 
-      expect(pool.size, 0);
+      check(pool.size).equals(0);
     });
 
     test('closes-connections-after-an-error', () async {
@@ -185,7 +186,7 @@ void main() {
       );
       await Future.wait(ops);
 
-      expect(pool.size, 0);
+      check(pool.size).equals(0);
     });
 
     test('keeps-idle-connections-up-to-max-idle-connections', () async {
@@ -202,14 +203,14 @@ void main() {
         pool.run((_) => completers[2].future),
         pool.run((_) => completers[3].future),
       ];
-      expect(pool.size, 4);
+      check(pool.size).equals(4);
 
       for (final c in completers) {
         c.complete();
       }
       await Future.wait(ops);
 
-      expect(pool.size, 3);
+      check(pool.size).equals(3);
     });
 
     test('honours-a-servers-own-lower-stream-limit', () async {
@@ -231,8 +232,8 @@ void main() {
       run(2); // Connection 0 is at its limit of 2 - this dials another.
       await pumpEventQueue();
 
-      expect(used, [0, 0, 1]);
-      expect(pool.size, 2);
+      check(used).deepEquals([0, 0, 1]);
+      check(pool.size).equals(2);
 
       for (final c in completers) {
         c.complete();
@@ -249,7 +250,7 @@ void main() {
       unawaited(pool.run((_) => completers[1].future));
       await pumpEventQueue();
 
-      expect(pool.size, 2);
+      check(pool.size).equals(2);
 
       for (final c in completers) {
         c.complete();
@@ -274,12 +275,12 @@ void main() {
       await pool.run((_) async {}); // Let connection 0 finish dialing.
       run(1); // Still within the limit of 2, so connection 0 is reused.
       await pumpEventQueue();
-      expect(used, [0, 0]);
+      check(used).deepEquals([0, 0]);
 
       connections.limit = 1;
       run(2); // Connection 0 is now over its lowered limit.
       await pumpEventQueue();
-      expect(used, [0, 0, 1]);
+      check(used).deepEquals([0, 0, 1]);
 
       for (final c in completers) {
         c.complete();
@@ -295,18 +296,18 @@ void main() {
       await pumpEventQueue();
       final second = pool.run((_) => completers[1].future);
       await pumpEventQueue();
-      expect(pool.size, 2);
+      check(pool.size).equals(2);
 
       completers[0].complete();
       await first;
-      expect(connections.closed, isEmpty);
-      expect(pool.size, 2);
+      check(connections.closed).isEmpty;
+      check(pool.size).equals(2);
 
       completers[1].complete();
       await second;
 
-      expect(connections.closed, hasLength(1));
-      expect(pool.size, 1);
+      check(connections.closed).length.equals(1);
+      check(pool.size).equals(1);
     });
 
     test('rejects-work-after-terminate', () async {
@@ -314,16 +315,15 @@ void main() {
 
       await pool.terminate();
 
-      expect(() => pool.run((_) async {}), throwsA(isA<StateError>()));
+      await check(pool.run((_) async {})).throws<StateError>();
     });
 
     test('does-not-over-commit-a-connection-whose-limit-is-unknown', () async {
       final dialGate = Completer<void>();
       final workGate = Completer<void>();
-      final connections =
-          _Connections()
-            ..limit = 1
-            ..dialGate = dialGate.future;
+      final connections = _Connections()
+        ..limit = 1
+        ..dialGate = dialGate.future;
       final pool = _pool(
         connections,
         maxConcurrentStreams: 100,
@@ -347,12 +347,11 @@ void main() {
       dialGate.complete();
       await pumpEventQueue();
 
-      expect(
+      check(
+        because: 'no connection may carry more streams than its limit of 1',
         peak.values,
-        everyElement(1),
-        reason: 'no connection may carry more streams than its limit of 1',
-      );
-      expect(peak, hasLength(8));
+      ).every(.it()..equals(1));
+      check(peak).length.equals(8);
 
       workGate.complete();
       await Future.wait(ops);
@@ -362,20 +361,19 @@ void main() {
       final connections = _Connections()..limit = 0;
       final pool = _pool(connections, maxConcurrentStreams: 10);
 
-      await expectLater(
+      await check(
         pool.run((c) async => connections.indexOf(c)),
-        completion(0),
-      );
+      ).completes(.it()..equals(0));
     });
 
     test('a-held-lease-keeps-its-slot', () async {
       final pool = _pool(_Connections(), maxConcurrentStreams: 2);
 
       final lease = await pool.acquire();
-      expect(pool.opCount, 1);
+      check(pool.opCount).equals(1);
 
       lease.release();
-      expect(pool.opCount, 0);
+      check(pool.opCount).equals(0);
     });
 
     test('releasing-a-lease-twice-is-a-no-op', () async {
@@ -385,7 +383,7 @@ void main() {
       lease.release();
       lease.release();
 
-      expect(pool.opCount, 0);
+      check(pool.opCount).equals(0);
     });
 
     test('a-failed-lease-stops-the-connection-being-reused', () async {
@@ -400,7 +398,7 @@ void main() {
 
       await pool.run((c) async => used.add(connections.indexOf(c)));
 
-      expect(used, [0, 1]);
+      check(used).deepEquals([0, 1]);
     });
 
     test('a-lease-failed-after-its-release-evicts-the-connection', () async {
@@ -409,14 +407,14 @@ void main() {
 
       final lease = await pool.acquire();
       lease.release();
-      expect(pool.size, 1, reason: 'an idle connection is kept');
+      check(because: 'an idle connection is kept', pool.size).equals(1);
 
       // A stream's failure is often only understood after its terminal
       // callback has already given the slot back.
       lease.markFailed();
 
-      expect(pool.size, 0);
-      expect(connections.closed, [0]);
+      check(pool.size).equals(0);
+      check(connections.closed).deepEquals([0]);
     });
 
     test('does-not-couple-a-stream-to-a-slow-close', () async {
@@ -427,7 +425,9 @@ void main() {
         maxIdleConnections: 0,
       );
 
-      await expectLater(pool.run((_) async => 'done'), completion('done'));
+      await check(
+        pool.run((_) async => 'done'),
+      ).completes(.it()..equals('done'));
     });
 
     test('terminate-waits-for-a-close-started-by-collection', () async {
@@ -440,16 +440,16 @@ void main() {
       );
 
       await pool.run((_) async {});
-      expect(connections.closed, [0]);
+      check(connections.closed).deepEquals([0]);
 
       var terminated = false;
       final termination = pool.terminate().then((_) => terminated = true);
       await pumpEventQueue();
-      expect(terminated, isFalse, reason: 'the close has not finished yet');
+      check(because: 'the close has not finished yet', terminated).isFalse;
 
       gate.complete();
       await termination;
-      expect(terminated, isTrue);
+      check(terminated).isTrue;
     });
 
     test('terminate-is-idempotent', () async {
@@ -465,8 +465,8 @@ void main() {
       await Future.wait([first, second]);
 
       // Closed once, not once per terminate() call.
-      expect(connections.closed, [0]);
-      expect(pool.size, 0);
+      check(connections.closed).deepEquals([0]);
+      check(pool.size).equals(0);
     });
 
     test('terminate-twice-does-not-throw-concurrent-modification', () async {
@@ -478,7 +478,7 @@ void main() {
         pool.run((_) => completers[1].future),
       ];
       await pumpEventQueue();
-      expect(pool.size, 2);
+      check(pool.size).equals(2);
 
       final terminations = [pool.terminate(), pool.terminate()];
       for (final c in completers) {
@@ -486,7 +486,7 @@ void main() {
       }
       await Future.wait(ops);
 
-      await expectLater(Future.wait(terminations), completes);
+      await check(Future.wait(terminations)).completes();
     });
 
     test('terminate-after-terminate-returns-immediately', () async {
@@ -497,7 +497,7 @@ void main() {
       await pool.terminate();
       await pool.terminate();
 
-      expect(connections.closed, hasLength(lessThanOrEqualTo(1)));
+      check(connections.closed).length.isLessOrEqual(1);
     });
 
     test('waits-for-in-flight-streams-before-terminating', () async {
@@ -508,10 +508,10 @@ void main() {
       unawaited(pool.run((_) => completer.future));
       final terminateOp = pool.terminate().then((_) => terminated = true);
 
-      expect(terminated, isFalse);
+      check(terminated).isFalse;
       completer.complete();
       await terminateOp;
-      expect(terminated, isTrue);
+      check(terminated).isTrue;
     });
   });
 }

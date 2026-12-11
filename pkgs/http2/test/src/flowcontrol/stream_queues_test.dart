@@ -2,12 +2,14 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/async_utils/async_utils.dart';
 import 'package:http2/src/flowcontrol/queue_messages.dart';
 import 'package:http2/src/flowcontrol/stream_queues.dart';
 import 'package:http2/transport.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1, greaterThan;
+import 'package:test/scaffolding.dart';
 
 import 'mocks.mocks.dart';
 
@@ -31,20 +33,19 @@ void main() {
           connectionQueueMock,
         );
 
-        expect(queue.bufferIndicator.wouldBuffer, isFalse);
-        expect(queue.pendingMessages, 0);
+        check(queue.bufferIndicator.wouldBuffer).isFalse;
+        check(queue.pendingMessages).equals(0);
         when(windowMock.peerWindowSize).thenReturn(BYTES.length);
 
         queue.enqueueMessage(DataMessage(STREAM_ID, BYTES, true));
         verify(windowMock.decreaseWindow(BYTES.length)).called(1);
-        final capturedMessage =
-            verify(
-              connectionQueueMock.enqueueMessage(captureAny),
-            ).captured.single;
-        expect(capturedMessage, const TypeMatcher<DataMessage>());
+        final capturedMessage = verify(
+          connectionQueueMock.enqueueMessage(captureAny),
+        ).captured.single;
+        check(capturedMessage).isA<DataMessage>();
         var capturedDataMessage = capturedMessage as DataMessage;
-        expect(capturedDataMessage.bytes, BYTES);
-        expect(capturedDataMessage.endStream, isTrue);
+        check(capturedDataMessage.bytes).deepEquals(BYTES);
+        check(capturedDataMessage.endStream).isTrue;
       });
 
       test('window-smaller-than-necessary', () {
@@ -60,24 +61,27 @@ void main() {
           connectionQueueMock,
         );
 
-        expect(queue.bufferIndicator.wouldBuffer, isFalse);
-        expect(queue.pendingMessages, 0);
+        check(queue.bufferIndicator.wouldBuffer).isFalse;
+        check(queue.pendingMessages).equals(0);
 
         // We set the window size fixed to 1, which means all the data messages
         // will get fragmented to 1 byte.
         when(windowMock.peerWindowSize).thenReturn(1);
         queue.enqueueMessage(DataMessage(STREAM_ID, BYTES, true));
 
-        expect(queue.pendingMessages, 0);
+        check(queue.pendingMessages).equals(0);
         verify(windowMock.decreaseWindow(1)).called(BYTES.length);
-        final messages =
-            verify(connectionQueueMock.enqueueMessage(captureAny)).captured;
-        expect(messages, hasLength(BYTES.length));
+        final messages = verify(
+          connectionQueueMock.enqueueMessage(captureAny),
+        ).captured;
+        check(messages).length.equals(BYTES.length);
         for (var counter = 0; counter < messages.length; counter++) {
-          expect(messages[counter], const TypeMatcher<DataMessage>());
+          check(messages[counter]).isA<DataMessage>();
           var dataMessage = messages[counter] as DataMessage;
-          expect(dataMessage.bytes, BYTES.sublist(counter, counter + 1));
-          expect(dataMessage.endStream, counter == BYTES.length - 1);
+          check(
+            dataMessage.bytes,
+          ).deepEquals(BYTES.sublist(counter, counter + 1));
+          check(dataMessage.endStream).equals(counter == BYTES.length - 1);
         }
         verify(windowMock.positiveWindow).called(greaterThan(0));
         verify(windowMock.peerWindowSize).called(greaterThan(0));
@@ -95,13 +99,13 @@ void main() {
           connectionQueueMock,
         );
 
-        expect(queue.bufferIndicator.wouldBuffer, isFalse);
-        expect(queue.pendingMessages, 0);
+        check(queue.bufferIndicator.wouldBuffer).isFalse;
+        check(queue.pendingMessages).equals(0);
 
         when(windowMock.peerWindowSize).thenReturn(0);
         queue.enqueueMessage(DataMessage(STREAM_ID, BYTES, true));
-        expect(queue.bufferIndicator.wouldBuffer, isTrue);
-        expect(queue.pendingMessages, 1);
+        check(queue.bufferIndicator.wouldBuffer).isTrue;
+        check(queue.pendingMessages).equals(1);
         verify(windowMock.positiveWindow).called(greaterThan(0));
         verify(windowMock.peerWindowSize).called(greaterThan(0));
         verifyNoMoreInteractions(windowMock);
@@ -115,18 +119,18 @@ void main() {
         when(windowMock.dataProcessed(any)).thenReturn(null);
         var queue = StreamMessageQueueIn(windowMock);
 
-        expect(queue.pendingMessages, 0);
+        check(queue.pendingMessages).equals(0);
         queue.messages.listen(
           expectAsync1((StreamMessage message) {
-            expect(message, isA<DataStreamMessage>());
+            check(message).isA<DataStreamMessage>();
 
             var dataMessage = message as DataStreamMessage;
-            expect(dataMessage.bytes, BYTES);
+            check(dataMessage.bytes).deepEquals(BYTES);
           }),
           onDone: expectAsync0(() {}),
         );
         queue.enqueueMessage(DataMessage(STREAM_ID, BYTES, true));
-        expect(queue.bufferIndicator.wouldBuffer, isFalse);
+        check(queue.bufferIndicator.wouldBuffer).isFalse;
         verify(windowMock.dataProcessed(BYTES.length)).called(1);
         verifyNoMoreInteractions(windowMock);
       });
@@ -145,10 +149,10 @@ void main() {
       );
       sub.pause();
 
-      expect(queue.pendingMessages, 0);
+      check(queue.pendingMessages).equals(0);
       queue.enqueueMessage(DataMessage(STREAM_ID, bytes, true));
-      expect(queue.pendingMessages, 1);
-      expect(queue.bufferIndicator.wouldBuffer, isTrue);
+      check(queue.pendingMessages).equals(1);
+      check(queue.bufferIndicator.wouldBuffer).isTrue;
       verifyZeroInteractions(windowMock);
     });
 

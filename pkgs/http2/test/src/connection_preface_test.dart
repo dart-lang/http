@@ -5,8 +5,10 @@
 import 'dart:async';
 import 'dart:math' show min;
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/connection_preface.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync2;
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('connection-preface', () {
@@ -28,7 +30,7 @@ void main() {
         }
         unawaited(c.close());
 
-        expect(await resultF, frameBytes);
+        check(await resultF).deepEquals(frameBytes);
       }
     });
 
@@ -46,9 +48,8 @@ void main() {
       unawaited(
         resultF.catchError(
           expectAsync2((Object error, Object _) {
-            expect(
-              error,
-              contains('EOS before connection preface could be read'),
+            check(error).isA<String>().contains(
+              'EOS before connection preface could be read',
             );
             return <int>[];
           }),
@@ -70,7 +71,9 @@ void main() {
       unawaited(
         resultF.catchError(
           expectAsync2((Object error, Object _) {
-            expect(error, contains('Connection preface does not match.'));
+            check(
+              error,
+            ).isA<String>().contains('Connection preface does not match.');
             return <int>[];
           }),
         ),
@@ -89,7 +92,7 @@ void main() {
       unawaited(
         resultF.catchError(
           expectAsync2((Object error, Object _) {
-            expect(error, contains('hello world'));
+            check(error).isA<String>().contains('hello world');
             return <int>[];
           }),
         ),

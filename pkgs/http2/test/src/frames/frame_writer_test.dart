@@ -7,7 +7,8 @@ import 'dart:async';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/src/hpack/hpack.dart';
 import 'package:http2/src/settings/settings.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync1;
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('frames', () {

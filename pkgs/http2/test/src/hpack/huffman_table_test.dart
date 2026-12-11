@@ -4,9 +4,10 @@
 
 import 'dart:convert' show ascii;
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/hpack/huffman.dart';
 import 'package:http2/src/hpack/huffman_table.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('hpack', () {
@@ -36,8 +37,8 @@ void main() {
 
       test('hpack-spec-testcases', () {
         hpackSpecTestCases.forEach((String value, List<int> encoding) {
-          expect(decode(encoding), ascii.encode(value));
-          expect(encode(ascii.encode(value)), encoding);
+          check(decode(encoding)).deepEquals(ascii.encode(value));
+          check(encode(ascii.encode(value))).deepEquals(encoding);
         });
       });
 
@@ -60,7 +61,7 @@ void main() {
         ];
 
         for (var test in data) {
-          expect(() => decode(test), throwsA(isHuffmanDecodingException));
+          check(() => decode(test)).throws<HuffmanDecodingException>();
         }
       });
 
@@ -74,7 +75,7 @@ void main() {
         ];
 
         for (var test in data) {
-          expect(() => decode(test), throwsA(isHuffmanDecodingException));
+          check(() => decode(test)).throws<HuffmanDecodingException>();
         }
       });
 
@@ -146,13 +147,9 @@ void main() {
           [0x05, 0xc3, 0x6d, 0xd5, 0xf1, 0xa4, 0x93, 0xe2, 0x8b, 0x7c, 0xed],
         ];
         for (var test in data) {
-          expect(decode(encode(test)), equals(test));
+          check(decode(encode(test))).deepEquals(test);
         }
       });
     });
   });
 }
-
-/// A matcher for HuffmanDecodingExceptions.
-const Matcher isHuffmanDecodingException =
-    TypeMatcher<HuffmanDecodingException>();

@@ -2,13 +2,13 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/src/hpack/hpack.dart';
 import 'package:http2/src/settings/settings.dart';
+import 'package:http2/src/sync_errors.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
-
-import '../error_matchers.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('settings-handler', () {
@@ -31,7 +31,7 @@ void main() {
       verifyNoMoreInteractions(writer);
 
       // Check that settings haven't been applied.
-      expect(sh.acknowledgedSettings.enablePush, true);
+      check(sh.acknowledgedSettings.enablePush).isTrue;
 
       // Simulate remote end to respond with an ACK.
       var header = FrameHeader(
@@ -45,7 +45,7 @@ void main() {
       await changed;
 
       // Check that settings have been applied.
-      expect(sh.acknowledgedSettings.enablePush, false);
+      check(sh.acknowledgedSettings.enablePush).isFalse;
     });
 
     test('ack-remote-settings-change', () {
@@ -58,14 +58,14 @@ void main() {
       );
 
       // Check that settings haven't been applied.
-      expect(sh.peerSettings.enablePush, true);
+      check(sh.peerSettings.enablePush).isTrue;
 
       // Simulate remote end by setting the push setting.
       var header = FrameHeader(6, FrameType.SETTINGS, 0, 0);
       sh.handleSettingsFrame(SettingsFrame(header, pushSettings));
 
       // Check that settings have been applied.
-      expect(sh.peerSettings.enablePush, false);
+      check(sh.peerSettings.enablePush).isFalse;
       verify(writer.writeSettingsAckFrame()).called(1);
       verifyNoMoreInteractions(writer);
     });
@@ -88,10 +88,9 @@ void main() {
       );
       var settingsFrame = SettingsFrame(header, const []);
 
-      expect(
+      check(
         () => sh.handleSettingsFrame(settingsFrame),
-        throwsA(isProtocolException),
-      );
+      ).throws<ProtocolException>();
       verifyZeroInteractions(writer);
     });
 
@@ -105,15 +104,14 @@ void main() {
       );
 
       // Check that settings haven't been applied.
-      expect(sh.peerSettings.enablePush, true);
+      check(sh.peerSettings.enablePush).isTrue;
 
       // Simulate remote end by setting the push setting.
       var header = FrameHeader(6, FrameType.SETTINGS, 0, 0);
       var settingsFrame = SettingsFrame(header, invalidPushSettings);
-      expect(
+      check(
         () => sh.handleSettingsFrame(settingsFrame),
-        throwsA(isProtocolException),
-      );
+      ).throws<ProtocolException>();
       verifyZeroInteractions(writer);
     });
 
@@ -158,7 +156,7 @@ void main() {
         ),
       );
       await changed;
-      expect(sh.acknowledgedSettings.initialWindowSize, 100000);
+      check(sh.acknowledgedSettings.initialWindowSize).equals(100000);
 
       // The peer's value changes the windows we send on.
       sh.handleSettingsFrame(
@@ -168,7 +166,7 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
 
-      expect(changes, [70000 - 65535]);
+      check(changes).deepEquals([70000 - 65535]);
     });
 
     test('remote-max-frame-size', () {
@@ -184,19 +182,18 @@ void main() {
           Setting(Setting.SETTINGS_MAX_FRAME_SIZE, 1 << 20),
         ]),
       );
-      expect(sh.peerSettings.maxFrameSize, 1 << 20);
+      check(sh.peerSettings.maxFrameSize).equals(1 << 20);
 
       for (var invalid in [(1 << 14) - 1, 1 << 24]) {
-        expect(
+        check(
           () => sh.handleSettingsFrame(
             SettingsFrame(FrameHeader(6, FrameType.SETTINGS, 0, 0), [
               Setting(Setting.SETTINGS_MAX_FRAME_SIZE, invalid),
             ]),
           ),
-          throwsA(isProtocolException),
-        );
+        ).throws<ProtocolException>();
       }
-      expect(sh.peerSettings.maxFrameSize, 1 << 20);
+      check(sh.peerSettings.maxFrameSize).equals(1 << 20);
     });
   });
 }

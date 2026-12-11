@@ -253,25 +253,21 @@ class ClientPool {
   /// connection has actually been closed by the time it completes.
   void _startClose(_PooledConnection pooled) {
     final connection = pooled.value;
-    final done =
-        connection != null
-            ? connection.finish()
-            : pooled.creation.then((c) => c.finish());
+    final done = connection != null
+        ? connection.finish()
+        : pooled.creation.then((c) => c.finish());
     final tracked = done.then<void>((_) {}).catchError((Object _) {});
     _pendingCloses.add(tracked);
     unawaited(tracked.whenComplete(() => _pendingCloses.remove(tracked)));
   }
 
   bool _hasExcessIdleCapacity(_PooledConnection pooled) {
-    final idleCapacity =
-        _connections
-            .map(
-              (other) =>
-                  other.createFailed
-                      ? 0
-                      : _capacityOf(other) - other.inFlightCount,
-            )
-            .sum;
+    final idleCapacity = _connections
+        .map(
+          (other) =>
+              other.createFailed ? 0 : _capacityOf(other) - other.inFlightCount,
+        )
+        .sum;
     return idleCapacity > maxIdleConnections * _capacityOf(pooled);
   }
 
