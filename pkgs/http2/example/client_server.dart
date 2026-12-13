@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http2/http2.dart';
 
@@ -46,13 +47,13 @@ Future<void> fetchGreeting(InternetAddress address, int port) async {
       Header.ascii(':path', '/'),
     ], endStream: true);
 
-    final body = <int>[];
+    final body = BytesBuilder();
     await for (final message in stream.incomingMessages) {
       if (message is DataStreamMessage) {
-        body.addAll(message.bytes);
+        body.add(message.bytes);
       }
     }
-    print(utf8.decode(body));
+    print(utf8.decode(body.takeBytes()));
   } finally {
     await client.finish();
   }
