@@ -1,5 +1,6 @@
 ## 3.2.1-wip
 
+- Add a runnable example of an HTTP/2 client and server on loopback.
 - `finish()` and `terminate()` no longer hang when a write to the socket fails
   (for example because the peer closed the connection); previously they waited
   for a `Socket.done` that never completes after a failed write.
