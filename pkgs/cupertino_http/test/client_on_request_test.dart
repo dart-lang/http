@@ -78,6 +78,29 @@ void main() {
       expect(response.statusCode, 200);
     });
 
+    test('works together with onChallenge and onMetrics', () async {
+      final calls = <String>[];
+      final client = CupertinoClient.fromSessionConfiguration(
+        URLSessionConfiguration.ephemeralSessionConfiguration(),
+        onChallenge: (session, task, challenge) {
+          calls.add('challenge');
+          return (
+            NSURLSessionAuthChallengeDisposition
+                .NSURLSessionAuthChallengePerformDefaultHandling,
+            null,
+          );
+        },
+        onMetrics: (request, task, metrics) => calls.add('metrics'),
+        onRequest: (request, urlRequest) => calls.add('request'),
+      );
+      addTearDown(client.close);
+
+      final response = await client.get(uri);
+
+      expect(response.statusCode, 200);
+      expect(calls, ['request', 'metrics']);
+    });
+
     test('a throwing callback fails the request', () async {
       final client = createClient((request, urlRequest) {
         throw StateError('no');
