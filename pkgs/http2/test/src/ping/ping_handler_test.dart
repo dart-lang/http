@@ -115,6 +115,28 @@ void main() {
 
       expect(pings, [1, 2]);
     });
+
+    test('ping-write-error-does-not-leak-completer', () async {
+      final uncaughtErrors = <Object>[];
+
+      await runZonedGuarded(() async {
+        var writer = FrameWriterMock();
+        when(
+          writer.writePingFrame(1),
+        ).thenThrow(StateError('Cannot add event after closing'));
+        var pingHandler = instantiateHandler(writer);
+
+        await expectLater(pingHandler.ping(), throwsStateError);
+        pingHandler.terminate('connection terminated');
+
+        // Give any leaked Completer error a chance to be reported to the zone.
+        await Future<void>.delayed(Duration.zero);
+        verify(writer.writePingFrame(1)).called(1);
+        verifyNoMoreInteractions(writer);
+      }, (error, _) => uncaughtErrors.add(error));
+
+      expect(uncaughtErrors, isEmpty);
+    });
   });
 }
 
