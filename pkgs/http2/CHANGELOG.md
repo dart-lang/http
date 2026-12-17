@@ -1,5 +1,14 @@
 ## 3.2.1-wip
 
+- Encode header fields with the HPACK dynamic table and Huffman coding instead
+  of sending every field as a plain literal, so a header field repeated across
+  requests (an `authorization` token, a gRPC `:path`) costs one byte. Short
+  `authorization` and `cookie` values, and fields marked `neverIndexed`, are
+  never indexed.
+- Write all sendable queued frames in one go instead of yielding to the event
+  loop after each frame, which made each queued frame wait a full turn of a
+  busy isolate. `GOAWAY` is now also sent when finishing a connection whose
+  last frames were still queued.
 - `finish()` and `terminate()` no longer hang when a write to the socket fails
   (for example because the peer closed the connection); previously they waited
   for a `Socket.done` that never completes after a failed write.
