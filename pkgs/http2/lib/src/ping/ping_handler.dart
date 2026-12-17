@@ -64,10 +64,10 @@ class PingHandler extends Object with TerminatableMixin {
 
   Future ping() {
     return ensureNotTerminatedAsync(() {
-      var c = Completer<void>();
       var id = _nextId++;
-      _remainingPings[id] = c;
       _frameWriter.writePingFrame(id);
+      var c = Completer<void>();
+      _remainingPings[id] = c;
       return c.future;
     });
   }

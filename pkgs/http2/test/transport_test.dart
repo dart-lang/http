@@ -81,6 +81,37 @@ void main() {
       );
     });
 
+    test('ping-while-finishing-does-not-leak-unhandled-error', () async {
+      final uncaughtErrors = <Object>[];
+
+      await runZonedGuarded(() async {
+        final incoming = StreamController<List<int>>();
+        final closeBlocker = Completer<void>();
+        final closeStarted = Completer<void>();
+        final outgoing = _DelayedCloseSink(closeStarted, closeBlocker.future);
+
+        final client = ClientTransportConnection.viaStreams(
+          incoming.stream,
+          outgoing,
+        );
+
+        final finishFuture = client.finish();
+        // Wait until `_frameWriter.close()` has closed its internal controller,
+        // while `outgoing.close()` is still pending so `_terminate()` has not
+        // yet run.
+        await closeStarted.future;
+
+        await expectLater(client.ping(), throwsStateError);
+
+        closeBlocker.complete();
+        await finishFuture;
+        await incoming.close();
+        await Future<void>.delayed(Duration.zero);
+      }, (error, _) => uncaughtErrors.add(error));
+
+      expect(uncaughtErrors, isEmpty);
+    });
+
     const concurrentStreamLimit = 5;
     transportTest(
       'exhaust-concurrent-stream-limit',
@@ -757,4 +788,39 @@ class BidirectionalConnection {
         writeA.sink,
         settings: serverSettings,
       );
+}
+
+class _DelayedCloseSink implements StreamSink<List<int>> {
+  final Completer<void> _closeStarted;
+  final Future<void> _closeBlocker;
+  final _done = Completer<void>();
+
+  _DelayedCloseSink(this._closeStarted, this._closeBlocker);
+
+  @override
+  void add(List<int> event) {}
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) {}
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await for (final event in stream) {
+      add(event);
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (!_closeStarted.isCompleted) {
+      _closeStarted.complete();
+    }
+    await _closeBlocker;
+    if (!_done.isCompleted) {
+      _done.complete();
+    }
+  }
+
+  @override
+  Future<void> get done => _done.future;
 }

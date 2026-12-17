@@ -1,5 +1,8 @@
 ## 3.2.1-wip
 
+- Fix `PingHandler.ping()` leaking an unreturned `Completer` and throwing
+  synchronously when writing the `PING` frame fails, which caused an unhandled
+  error on connection termination.
 - `finish()` and `terminate()` no longer hang when a write to the socket fails
   (for example because the peer closed the connection); previously they waited
   for a `Socket.done` that never completes after a failed write.
