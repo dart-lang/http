@@ -2,13 +2,14 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/flowcontrol/window.dart';
 import 'package:http2/src/flowcontrol/window_handler.dart';
 import 'package:http2/src/frames/frames.dart';
+import 'package:http2/src/sync_errors.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
-
-import '../error_matchers.dart';
+import 'package:test/expect.dart' show expectAsync1;
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('flowcontrol', () {
@@ -21,33 +22,33 @@ void main() {
         expectAsync1((_) {}, count: 0),
       );
 
-      expect(handler.peerWindowSize, initialSize);
-      expect(window.size, initialSize);
+      check(handler.peerWindowSize).equals(initialSize);
+      check(window.size).equals(initialSize);
 
       // If we're sending data to the remote end, we need to subtract
       // the number of bytes from the outgoing connection (and stream) windows.
       handler.decreaseWindow(100);
-      expect(handler.peerWindowSize, initialSize - 100);
-      expect(window.size, initialSize - 100);
+      check(handler.peerWindowSize).equals(initialSize - 100);
+      check(window.size).equals(initialSize - 100);
 
       // If we received a window update frame, the window should be increased
       // again.
       var frameHeader = FrameHeader(4, FrameType.WINDOW_UPDATE, 0, 0);
       handler.processWindowUpdate(WindowUpdateFrame(frameHeader, 100));
-      expect(handler.peerWindowSize, initialSize);
-      expect(window.size, initialSize);
+      check(handler.peerWindowSize).equals(initialSize);
+      check(window.size).equals(initialSize);
 
       sub.cancel();
 
       // If we decrease the outgoing window size to 0 or below, and
       // increase it again, we expect to get an update event.
-      expect(handler.positiveWindow.wouldBuffer, isFalse);
+      check(handler.positiveWindow.wouldBuffer).isFalse;
       handler.decreaseWindow(window.size);
-      expect(handler.positiveWindow.wouldBuffer, isTrue);
+      check(handler.positiveWindow.wouldBuffer).isTrue;
       sub = handler.positiveWindow.bufferEmptyEvents.listen(
         expectAsync1((_) {
-          expect(handler.peerWindowSize, 1);
-          expect(window.size, 1);
+          check(handler.peerWindowSize).equals(1);
+          check(window.size).equals(1);
         }),
       );
 
@@ -58,10 +59,9 @@ void main() {
       // If the remote end sends us [WindowUpdateFrame]s which increase it above
       // the maximum size, we throw a [FlowControlException].
       var frame = WindowUpdateFrame(frameHeader, Window.MAX_WINDOW_SIZE);
-      expect(
+      check(
         () => handler.processWindowUpdate(frame),
-        throwsA(isFlowControlException),
-      );
+      ).throws<FlowControlException>();
     }
 
     test('outgoing-connection-window-handler', () {
@@ -87,26 +87,25 @@ void main() {
       initialSize = window.size;
       handler = OutgoingStreamWindowHandler(window);
 
-      expect(handler.positiveWindow.wouldBuffer, isFalse);
+      check(handler.positiveWindow.wouldBuffer).isFalse;
       final bufferEmpty = handler.positiveWindow.bufferEmptyEvents.listen(
         expectAsync1((_) {}, count: 0),
       );
       handler.processInitialWindowSizeSettingChange(-window.size);
-      expect(handler.positiveWindow.wouldBuffer, isTrue);
-      expect(handler.peerWindowSize, 0);
-      expect(window.size, 0);
+      check(handler.positiveWindow.wouldBuffer).isTrue;
+      check(handler.peerWindowSize).equals(0);
+      check(window.size).equals(0);
       bufferEmpty.onData(expectAsync1((_) {}, count: 1));
       handler.processInitialWindowSizeSettingChange(1);
-      expect(handler.positiveWindow.wouldBuffer, isFalse);
-      expect(handler.peerWindowSize, 1);
-      expect(window.size, 1);
+      check(handler.positiveWindow.wouldBuffer).isFalse;
+      check(handler.peerWindowSize).equals(1);
+      check(window.size).equals(1);
 
-      expect(
+      check(
         () => handler.processInitialWindowSizeSettingChange(
           Window.MAX_WINDOW_SIZE + 1,
         ),
-        throwsA(isFlowControlException),
-      );
+      ).throws<FlowControlException>();
     });
 
     test('incoming-window-handler', () {
@@ -117,22 +116,22 @@ void main() {
       var initialSize = window.size;
       var handler = IncomingWindowHandler.stream(fw, window, STREAM_ID);
 
-      expect(handler.localWindowSize, initialSize);
-      expect(window.size, initialSize);
+      check(handler.localWindowSize).equals(initialSize);
+      check(window.size).equals(initialSize);
 
       // If the remote end sends us now 100 bytes, it reduces the local
       // incoming window by 100 bytes. Once we handled these bytes, it,
       // will send a [WindowUpdateFrame] to the remote peer to ACK it.
       handler.gotData(100);
-      expect(handler.localWindowSize, initialSize - 100);
-      expect(window.size, initialSize - 100);
+      check(handler.localWindowSize).equals(initialSize - 100);
+      check(window.size).equals(initialSize - 100);
 
       // The data might sit in a queue. Once the user drains enough data of
       // the queue, we will start ACKing the data and the window becomes
       // positive again.
       handler.dataProcessed(100);
-      expect(handler.localWindowSize, initialSize);
-      expect(window.size, initialSize);
+      check(handler.localWindowSize).equals(initialSize);
+      check(window.size).equals(initialSize);
       verify(fw.writeWindowUpdate(100, streamId: STREAM_ID)).called(1);
       verifyNoMoreInteractions(fw);
     });
@@ -174,7 +173,7 @@ void main() {
       // window; a WINDOW_UPDATE of 0 would be a PROTOCOL_ERROR.
       handler.dataProcessed(0);
 
-      expect(window.size, Window().size);
+      check(window.size).equals(Window().size);
       verifyZeroInteractions(fw);
     });
   });

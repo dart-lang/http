@@ -6,18 +6,16 @@ import 'dart:async';
 import 'dart:convert' show ascii, utf8;
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:http2/multiprotocol_server.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync1;
+import 'package:test/scaffolding.dart';
 
 void main() {
-  var context =
-      SecurityContext()
-        ..useCertificateChain('test/certificates/server_chain.pem')
-        ..usePrivateKey(
-          'test/certificates/server_key.pem',
-          password: 'dartdart',
-        );
+  var context = SecurityContext()
+    ..useCertificateChain('test/certificates/server_chain.pem')
+    ..usePrivateKey('test/certificates/server_key.pem', password: 'dartdart');
 
   group('multiprotocol-server', () {
     test('http/1.1', () async {
@@ -82,11 +80,11 @@ Future makeHttp11Request(
   );
   var response = await request.close();
   var body = await response.cast<List<int>>().transform(utf8.decoder).join('');
-  expect(body, 'answer$i');
+  check(body).equals('answer$i');
 }
 
 Future handleHttp11Request(HttpRequest request, int i) async {
-  expect(request.uri.path, '/abc$i');
+  check(request.uri.path).equals('/abc$i');
   await request.drain<void>();
   request.response.write('answer$i');
   await request.response.close();
@@ -97,7 +95,7 @@ Future makeHttp2Request(
   ClientTransportConnection connection,
   int i,
 ) async {
-  expect(connection.isOpen, true);
+  check(connection.isOpen).isTrue;
   var headers = [
     Header.ascii(':method', 'GET'),
     Header.ascii(':scheme', 'https'),
@@ -108,26 +106,28 @@ Future makeHttp2Request(
   var stream = connection.makeRequest(headers, endStream: true);
   var si = StreamIterator(stream.incomingMessages);
 
-  expect(await si.moveNext(), true);
-  expect(si.current, isA<HeadersStreamMessage>());
+  check(await si.moveNext()).isTrue;
+  check(si.current).isA<HeadersStreamMessage>();
   var responseHeaders = getHeaders(si.current as HeadersStreamMessage);
-  expect(responseHeaders[':status'], '200');
+  check(responseHeaders[':status']).equals('200');
 
-  expect(await si.moveNext(), true);
-  expect(ascii.decode((si.current as DataStreamMessage).bytes), 'answer$i');
+  check(await si.moveNext()).isTrue;
+  check(
+    ascii.decode((si.current as DataStreamMessage).bytes),
+  ).equals('answer$i');
 
-  expect(await si.moveNext(), false);
+  check(await si.moveNext()).isFalse;
 }
 
 Future handleHttp2Request(ServerTransportStream stream, int i) async {
   var si = StreamIterator(stream.incomingMessages);
 
-  expect(await si.moveNext(), true);
-  expect(si.current, isA<HeadersStreamMessage>());
+  check(await si.moveNext()).isTrue;
+  check(si.current).isA<HeadersStreamMessage>();
   var headers = getHeaders(si.current as HeadersStreamMessage);
 
-  expect(headers[':path'], '/abc$i');
-  expect(await si.moveNext(), false);
+  check(headers[':path']).equals('/abc$i');
+  check(await si.moveNext()).isFalse;
 
   stream.outgoingMessages.add(
     HeadersStreamMessage([Header.ascii(':status', '200')]),

@@ -4,14 +4,16 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1;
+import 'package:test/scaffolding.dart';
 
 void expectHeadersEqual(List<Header> headers, List<Header> expectedHeaders) {
-  expect(headers, hasLength(expectedHeaders.length));
+  check(headers).length.equals(expectedHeaders.length);
   for (var i = 0; i < expectedHeaders.length; i++) {
-    expect(headers[i].name, expectedHeaders[i].name);
-    expect(headers[i].value, expectedHeaders[i].value);
+    check(headers[i].name).deepEquals(expectedHeaders[i].name);
+    check(headers[i].value).deepEquals(expectedHeaders[i].value);
   }
 }
 

@@ -4,12 +4,13 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/src/hpack/hpack.dart';
 import 'package:http2/src/settings/settings.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
-import '../hpack/hpack_test.dart' show isHeader;
+import '../hpack/hpack_test.dart' show HeaderChecks;
 
 void main() {
   group('frames', () {
@@ -22,15 +23,15 @@ void main() {
         writer.writeDataFrame(99, [1, 2, 3], endStream: true);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is DataFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<DataFrame>();
 
         var dataFrame = frames[0] as DataFrame;
-        expect(dataFrame.header.streamId, 99);
-        expect(dataFrame.hasPaddedFlag, isFalse);
-        expect(dataFrame.padLength, 0);
-        expect(dataFrame.hasEndStreamFlag, isTrue);
-        expect(dataFrame.bytes, [1, 2, 3]);
+        check(dataFrame.header.streamId).equals(99);
+        check(dataFrame.hasPaddedFlag).isFalse;
+        check(dataFrame.padLength).equals(0);
+        check(dataFrame.hasEndStreamFlag).isTrue;
+        check(dataFrame.bytes).deepEquals([1, 2, 3]);
       });
 
       writerReaderTest('headers-frame', (
@@ -41,23 +42,23 @@ void main() {
         writer.writeHeadersFrame(99, [Header.ascii('a', 'b')], endStream: true);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is HeadersFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<HeadersFrame>();
 
         var headersFrame = frames[0] as HeadersFrame;
-        expect(headersFrame.header.streamId, 99);
-        expect(headersFrame.hasPaddedFlag, isFalse);
-        expect(headersFrame.padLength, 0);
-        expect(headersFrame.hasEndStreamFlag, isTrue);
-        expect(headersFrame.hasEndHeadersFlag, isTrue);
-        expect(headersFrame.exclusiveDependency, false);
-        expect(headersFrame.hasPriorityFlag, false);
-        expect(headersFrame.streamDependency, isNull);
-        expect(headersFrame.weight, isNull);
+        check(headersFrame.header.streamId).equals(99);
+        check(headersFrame.hasPaddedFlag).isFalse;
+        check(headersFrame.padLength).equals(0);
+        check(headersFrame.hasEndStreamFlag).isTrue;
+        check(headersFrame.hasEndHeadersFlag).isTrue;
+        check(headersFrame.exclusiveDependency).isFalse;
+        check(headersFrame.hasPriorityFlag).isFalse;
+        check(headersFrame.streamDependency).isNull;
+        check(headersFrame.weight).isNull;
 
         var headers = decoder.decode(headersFrame.headerBlockFragment);
-        expect(headers, hasLength(1));
-        expect(headers[0], isHeader('a', 'b'));
+        check(headers).length.equals(1);
+        check(headers[0]).isHeader('a', 'b');
       });
 
       writerReaderTest('priority-frame', (
@@ -68,14 +69,14 @@ void main() {
         writer.writePriorityFrame(99, 44, 33, exclusive: true);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is PriorityFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<PriorityFrame>();
 
         var priorityFrame = frames[0] as PriorityFrame;
-        expect(priorityFrame.header.streamId, 99);
-        expect(priorityFrame.exclusiveDependency, isTrue);
-        expect(priorityFrame.streamDependency, 44);
-        expect(priorityFrame.weight, 33);
+        check(priorityFrame.header.streamId).equals(99);
+        check(priorityFrame.exclusiveDependency).isTrue;
+        check(priorityFrame.streamDependency).equals(44);
+        check(priorityFrame.weight).equals(33);
       });
 
       writerReaderTest('rst-frame', (
@@ -86,12 +87,12 @@ void main() {
         writer.writeRstStreamFrame(99, 42);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is RstStreamFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<RstStreamFrame>();
 
         var rstFrame = frames[0] as RstStreamFrame;
-        expect(rstFrame.header.streamId, 99);
-        expect(rstFrame.errorCode, 42);
+        check(rstFrame.header.streamId).equals(99);
+        check(rstFrame.errorCode).equals(42);
       });
 
       writerReaderTest('settings-frame', (
@@ -102,18 +103,17 @@ void main() {
         writer.writeSettingsFrame([Setting(Setting.SETTINGS_ENABLE_PUSH, 1)]);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is SettingsFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<SettingsFrame>();
 
         var settingsFrame = frames[0] as SettingsFrame;
-        expect(settingsFrame.hasAckFlag, false);
-        expect(settingsFrame.header.streamId, 0);
-        expect(settingsFrame.settings, hasLength(1));
-        expect(
+        check(settingsFrame.hasAckFlag).isFalse;
+        check(settingsFrame.header.streamId).equals(0);
+        check(settingsFrame.settings).length.equals(1);
+        check(
           settingsFrame.settings[0].identifier,
-          Setting.SETTINGS_ENABLE_PUSH,
-        );
-        expect(settingsFrame.settings[0].value, 1);
+        ).equals(Setting.SETTINGS_ENABLE_PUSH);
+        check(settingsFrame.settings[0].value).equals(1);
       });
 
       writerReaderTest('settings-frame-ack', (
@@ -124,13 +124,13 @@ void main() {
         writer.writeSettingsAckFrame();
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is SettingsFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<SettingsFrame>();
 
         var settingsFrame = frames[0] as SettingsFrame;
-        expect(settingsFrame.hasAckFlag, true);
-        expect(settingsFrame.header.streamId, 0);
-        expect(settingsFrame.settings, hasLength(0));
+        check(settingsFrame.hasAckFlag).isTrue;
+        check(settingsFrame.header.streamId).equals(0);
+        check(settingsFrame.settings).isEmpty;
       });
 
       writerReaderTest('push-promise-frame', (
@@ -141,19 +141,19 @@ void main() {
         writer.writePushPromiseFrame(99, 44, [Header.ascii('a', 'b')]);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is PushPromiseFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<PushPromiseFrame>();
 
         var pushPromiseFrame = frames[0] as PushPromiseFrame;
-        expect(pushPromiseFrame.header.streamId, 99);
-        expect(pushPromiseFrame.hasEndHeadersFlag, isTrue);
-        expect(pushPromiseFrame.hasPaddedFlag, isFalse);
-        expect(pushPromiseFrame.padLength, 0);
-        expect(pushPromiseFrame.promisedStreamId, 44);
+        check(pushPromiseFrame.header.streamId).equals(99);
+        check(pushPromiseFrame.hasEndHeadersFlag).isTrue;
+        check(pushPromiseFrame.hasPaddedFlag).isFalse;
+        check(pushPromiseFrame.padLength).equals(0);
+        check(pushPromiseFrame.promisedStreamId).equals(44);
 
         var headers = decoder.decode(pushPromiseFrame.headerBlockFragment);
-        expect(headers, hasLength(1));
-        expect(headers[0], isHeader('a', 'b'));
+        check(headers).length.equals(1);
+        check(headers[0]).isHeader('a', 'b');
       });
 
       writerReaderTest('ping-frame', (
@@ -164,13 +164,13 @@ void main() {
         writer.writePingFrame(44, ack: true);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is PingFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<PingFrame>();
 
         var pingFrame = frames[0] as PingFrame;
-        expect(pingFrame.header.streamId, 0);
-        expect(pingFrame.opaqueData, 44);
-        expect(pingFrame.hasAckFlag, isTrue);
+        check(pingFrame.header.streamId).equals(0);
+        check(pingFrame.opaqueData).equals(44);
+        check(pingFrame.hasAckFlag).isTrue;
       });
 
       writerReaderTest('goaway-frame', (
@@ -181,14 +181,14 @@ void main() {
         writer.writeGoawayFrame(44, 33, [1, 2, 3]);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is GoawayFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<GoawayFrame>();
 
         var goawayFrame = frames[0] as GoawayFrame;
-        expect(goawayFrame.header.streamId, 0);
-        expect(goawayFrame.lastStreamId, 44);
-        expect(goawayFrame.errorCode, 33);
-        expect(goawayFrame.debugData, [1, 2, 3]);
+        check(goawayFrame.header.streamId).equals(0);
+        check(goawayFrame.lastStreamId).equals(44);
+        check(goawayFrame.errorCode).equals(33);
+        check(goawayFrame.debugData).deepEquals([1, 2, 3]);
       });
 
       writerReaderTest('window-update-frame', (
@@ -199,12 +199,12 @@ void main() {
         writer.writeWindowUpdate(55, streamId: 99);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(1));
-        expect(frames[0] is WindowUpdateFrame, isTrue);
+        check(frames).length.equals(1);
+        check(frames[0]).isA<WindowUpdateFrame>();
 
         var windowUpdateFrame = frames[0] as WindowUpdateFrame;
-        expect(windowUpdateFrame.header.streamId, 99);
-        expect(windowUpdateFrame.windowSizeIncrement, 55);
+        check(windowUpdateFrame.header.streamId).equals(99);
+        check(windowUpdateFrame.windowSizeIncrement).equals(55);
       });
 
       writerReaderTest('frag-headers-frame', (
@@ -219,21 +219,21 @@ void main() {
         writer.writeHeadersFrame(99, [header], endStream: true);
 
         var frames = await finishWriting(writer, reader);
-        expect(frames, hasLength(2));
-        expect(frames[0] is HeadersFrame, isTrue);
-        expect(frames[1] is ContinuationFrame, isTrue);
+        check(frames).length.equals(2);
+        check(frames[0]).isA<HeadersFrame>();
+        check(frames[1]).isA<ContinuationFrame>();
 
         var headersFrame = frames[0] as HeadersFrame;
-        expect(headersFrame.header.streamId, 99);
-        expect(headersFrame.hasPaddedFlag, isFalse);
-        expect(headersFrame.padLength, 0);
-        expect(headersFrame.hasEndHeadersFlag, isFalse);
-        expect(headersFrame.hasEndStreamFlag, isTrue);
-        expect(headersFrame.hasPriorityFlag, isFalse);
+        check(headersFrame.header.streamId).equals(99);
+        check(headersFrame.hasPaddedFlag).isFalse;
+        check(headersFrame.padLength).equals(0);
+        check(headersFrame.hasEndHeadersFlag).isFalse;
+        check(headersFrame.hasEndStreamFlag).isTrue;
+        check(headersFrame.hasPriorityFlag).isFalse;
 
         var contFrame = frames[1] as ContinuationFrame;
-        expect(contFrame.header.streamId, 99);
-        expect(contFrame.hasEndHeadersFlag, isTrue);
+        check(contFrame.header.streamId).equals(99);
+        check(contFrame.hasEndHeadersFlag).isTrue;
 
         var headerBlock = <int>[
           ...headersFrame.headerBlockFragment,
@@ -241,9 +241,9 @@ void main() {
         ];
 
         var headers = decoder.decode(headerBlock);
-        expect(headers, hasLength(1));
-        expect(headers[0].name, headerName);
-        expect(headers[0].value, headerValue);
+        check(headers).length.equals(1);
+        check(headers[0].name).deepEquals(headerName);
+        check(headers[0].value).deepEquals(headerValue);
       });
     });
   });

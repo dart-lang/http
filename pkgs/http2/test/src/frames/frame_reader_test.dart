@@ -4,9 +4,11 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/src/settings/settings.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync1, expectAsync2;
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('frames', () {
@@ -37,13 +39,13 @@ void main() {
         var body = List.filled(maxFrameSize, 0x42);
         dataFrame(body).listen(
           expectAsync1((Frame frame) {
-            expect(frame, isA<DataFrame>());
-            expect(frame.header, hasLength(body.length));
-            expect(frame.header.flags, 0);
+            check(frame).isA<DataFrame>();
+            check(frame.header.length).equals(body.length);
+            check(frame.header.flags).equals(0);
             var dataFrame = frame as DataFrame;
-            expect(dataFrame.hasEndStreamFlag, isFalse);
-            expect(dataFrame.hasPaddedFlag, isFalse);
-            expect(dataFrame.bytes, body);
+            check(dataFrame.hasEndStreamFlag).isFalse;
+            check(dataFrame.hasPaddedFlag).isFalse;
+            check(dataFrame.bytes).deepEquals(body);
           }),
           onError: expectAsync2((Object error, StackTrace stack) {}, count: 0),
         );
@@ -54,7 +56,7 @@ void main() {
         dataFrame(body).listen(
           expectAsync1((_) {}, count: 0),
           onError: expectAsync2((Object error, StackTrace stack) {
-            expect('$error', contains('Incoming frame is too big'));
+            check('$error').contains('Incoming frame is too big');
           }),
         );
       });
@@ -72,7 +74,7 @@ void main() {
         reader.startDecoding().listen(
           expectAsync1((_) {}, count: 0),
           onError: expectAsync2((Object error, StackTrace stack) {
-            expect('$error', contains('incomplete frame'));
+            check('$error').contains('incomplete frame');
           }),
         );
       });
@@ -95,7 +97,7 @@ void main() {
         reader.startDecoding().listen(
           expectAsync1((_) {}, count: 0),
           onError: expectAsync2((Object error, StackTrace stack) {
-            expect('$error', contains('incomplete frame'));
+            check('$error').contains('incomplete frame');
           }),
         );
       });
@@ -113,7 +115,7 @@ void main() {
         reader.startDecoding().listen(
           expectAsync1((_) {}, count: 0),
           onError: expectAsync2((Object error, StackTrace stack) {
-            expect('$error', contains('hello world'));
+            check('$error').contains('hello world');
           }),
         );
       });

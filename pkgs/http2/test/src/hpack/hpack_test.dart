@@ -2,8 +2,9 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/hpack/hpack.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('hpack', () {
@@ -35,11 +36,11 @@ void main() {
           0x6f,
           0x6d,
         ]);
-        expect(headers, hasLength(4));
-        expect(headers[0], isHeader(':method', 'GET'));
-        expect(headers[1], isHeader(':scheme', 'http'));
-        expect(headers[2], isHeader(':path', '/'));
-        expect(headers[3], isHeader(':authority', 'www.example.com'));
+        check(headers).length.equals(4);
+        check(headers[0]).isHeader(':method', 'GET');
+        check(headers[1]).isHeader(':scheme', 'http');
+        check(headers[2]).isHeader(':path', '/');
+        check(headers[3]).isHeader(':authority', 'www.example.com');
 
         // Second request
         headers = context.decoder.decode([
@@ -58,12 +59,12 @@ void main() {
           0x68,
           0x65,
         ]);
-        expect(headers, hasLength(5));
-        expect(headers[0], isHeader(':method', 'GET'));
-        expect(headers[1], isHeader(':scheme', 'http'));
-        expect(headers[2], isHeader(':path', '/'));
-        expect(headers[3], isHeader(':authority', 'www.example.com'));
-        expect(headers[4], isHeader('cache-control', 'no-cache'));
+        check(headers).length.equals(5);
+        check(headers[0]).isHeader(':method', 'GET');
+        check(headers[1]).isHeader(':scheme', 'http');
+        check(headers[2]).isHeader(':path', '/');
+        check(headers[3]).isHeader(':authority', 'www.example.com');
+        check(headers[4]).isHeader('cache-control', 'no-cache');
 
         // Third request
         headers = context.decoder.decode([
@@ -97,12 +98,12 @@ void main() {
           0x75,
           0x65,
         ]);
-        expect(headers, hasLength(5));
-        expect(headers[0], isHeader(':method', 'GET'));
-        expect(headers[1], isHeader(':scheme', 'https'));
-        expect(headers[2], isHeader(':path', '/index.html'));
-        expect(headers[3], isHeader(':authority', 'www.example.com'));
-        expect(headers[4], isHeader('custom-key', 'custom-value'));
+        check(headers).length.equals(5);
+        check(headers[0]).isHeader(':method', 'GET');
+        check(headers[1]).isHeader(':scheme', 'https');
+        check(headers[2]).isHeader(':path', '/index.html');
+        check(headers[3]).isHeader(':authority', 'www.example.com');
+        check(headers[4]).isHeader('custom-key', 'custom-value');
       });
 
       test('C.4 request with huffman encoding', () {
@@ -129,11 +130,11 @@ void main() {
           0xf4,
           0xff,
         ]);
-        expect(headers, hasLength(4));
-        expect(headers[0], isHeader(':method', 'GET'));
-        expect(headers[1], isHeader(':scheme', 'http'));
-        expect(headers[2], isHeader(':path', '/'));
-        expect(headers[3], isHeader(':authority', 'www.example.com'));
+        check(headers).length.equals(4);
+        check(headers[0]).isHeader(':method', 'GET');
+        check(headers[1]).isHeader(':scheme', 'http');
+        check(headers[2]).isHeader(':path', '/');
+        check(headers[3]).isHeader(':authority', 'www.example.com');
 
         // Second request
         headers = context.decoder.decode([
@@ -150,12 +151,12 @@ void main() {
           0x9c,
           0xbf,
         ]);
-        expect(headers, hasLength(5));
-        expect(headers[0], isHeader(':method', 'GET'));
-        expect(headers[1], isHeader(':scheme', 'http'));
-        expect(headers[2], isHeader(':path', '/'));
-        expect(headers[3], isHeader(':authority', 'www.example.com'));
-        expect(headers[4], isHeader('cache-control', 'no-cache'));
+        check(headers).length.equals(5);
+        check(headers[0]).isHeader(':method', 'GET');
+        check(headers[1]).isHeader(':scheme', 'http');
+        check(headers[2]).isHeader(':path', '/');
+        check(headers[3]).isHeader(':authority', 'www.example.com');
+        check(headers[4]).isHeader('cache-control', 'no-cache');
 
         // Third request
         headers = context.decoder.decode([
@@ -184,12 +185,12 @@ void main() {
           0xb4,
           0xbf,
         ]);
-        expect(headers, hasLength(5));
-        expect(headers[0], isHeader(':method', 'GET'));
-        expect(headers[1], isHeader(':scheme', 'https'));
-        expect(headers[2], isHeader(':path', '/index.html'));
-        expect(headers[3], isHeader(':authority', 'www.example.com'));
-        expect(headers[4], isHeader('custom-key', 'custom-value'));
+        check(headers).length.equals(5);
+        check(headers[0]).isHeader(':method', 'GET');
+        check(headers[1]).isHeader(':scheme', 'https');
+        check(headers[2]).isHeader(':path', '/index.html');
+        check(headers[3]).isHeader(':authority', 'www.example.com');
+        check(headers[4]).isHeader('custom-key', 'custom-value');
       });
 
       test('C.5 response without huffman encoding', () {
@@ -269,11 +270,11 @@ void main() {
           0x6f,
           0x6d,
         ]);
-        expect(headers, hasLength(4));
-        expect(headers[0], isHeader(':status', '302'));
-        expect(headers[1], isHeader('cache-control', 'private'));
-        expect(headers[2], isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT'));
-        expect(headers[3], isHeader('location', 'https://www.example.com'));
+        check(headers).length.equals(4);
+        check(headers[0]).isHeader(':status', '302');
+        check(headers[1]).isHeader('cache-control', 'private');
+        check(headers[2]).isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT');
+        check(headers[3]).isHeader('location', 'https://www.example.com');
 
         // Second response
         headers = context.decoder.decode([
@@ -286,11 +287,11 @@ void main() {
           0xc0,
           0xbf,
         ]);
-        expect(headers, hasLength(4));
-        expect(headers[0], isHeader(':status', '307'));
-        expect(headers[1], isHeader('cache-control', 'private'));
-        expect(headers[2], isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT'));
-        expect(headers[3], isHeader('location', 'https://www.example.com'));
+        check(headers).length.equals(4);
+        check(headers[0]).isHeader(':status', '307');
+        check(headers[1]).isHeader('cache-control', 'private');
+        check(headers[2]).isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT');
+        check(headers[3]).isHeader('location', 'https://www.example.com');
 
         // Third response
         headers = context.decoder.decode([
@@ -393,18 +394,15 @@ void main() {
           0x3d,
           0x31,
         ]);
-        expect(headers, hasLength(6));
-        expect(headers[0], isHeader(':status', '200'));
-        expect(headers[1], isHeader('cache-control', 'private'));
-        expect(headers[2], isHeader('date', 'Mon, 21 Oct 2013 20:13:22 GMT'));
-        expect(headers[3], isHeader('location', 'https://www.example.com'));
-        expect(headers[4], isHeader('content-encoding', 'gzip'));
-        expect(
-          headers[5],
-          isHeader(
-            'set-cookie',
-            'foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1',
-          ),
+        check(headers).length.equals(6);
+        check(headers[0]).isHeader(':status', '200');
+        check(headers[1]).isHeader('cache-control', 'private');
+        check(headers[2]).isHeader('date', 'Mon, 21 Oct 2013 20:13:22 GMT');
+        check(headers[3]).isHeader('location', 'https://www.example.com');
+        check(headers[4]).isHeader('content-encoding', 'gzip');
+        check(headers[5]).isHeader(
+          'set-cookie',
+          'foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1',
         );
       });
 
@@ -469,11 +467,11 @@ void main() {
           0x43,
           0xd3,
         ]);
-        expect(headers, hasLength(4));
-        expect(headers[0], isHeader(':status', '302'));
-        expect(headers[1], isHeader('cache-control', 'private'));
-        expect(headers[2], isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT'));
-        expect(headers[3], isHeader('location', 'https://www.example.com'));
+        check(headers).length.equals(4);
+        check(headers[0]).isHeader(':status', '302');
+        check(headers[1]).isHeader('cache-control', 'private');
+        check(headers[2]).isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT');
+        check(headers[3]).isHeader('location', 'https://www.example.com');
 
         // Second response
         headers = context.decoder.decode([
@@ -486,11 +484,11 @@ void main() {
           0xc0,
           0xbf,
         ]);
-        expect(headers, hasLength(4));
-        expect(headers[0], isHeader(':status', '307'));
-        expect(headers[1], isHeader('cache-control', 'private'));
-        expect(headers[2], isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT'));
-        expect(headers[3], isHeader('location', 'https://www.example.com'));
+        check(headers).length.equals(4);
+        check(headers[0]).isHeader(':status', '307');
+        check(headers[1]).isHeader('cache-control', 'private');
+        check(headers[2]).isHeader('date', 'Mon, 21 Oct 2013 20:13:21 GMT');
+        check(headers[3]).isHeader('location', 'https://www.example.com');
 
         // Third response
         headers = context.decoder.decode([
@@ -574,18 +572,15 @@ void main() {
           0x50,
           0x07,
         ]);
-        expect(headers, hasLength(6));
-        expect(headers[0], isHeader(':status', '200'));
-        expect(headers[1], isHeader('cache-control', 'private'));
-        expect(headers[2], isHeader('date', 'Mon, 21 Oct 2013 20:13:22 GMT'));
-        expect(headers[3], isHeader('location', 'https://www.example.com'));
-        expect(headers[4], isHeader('content-encoding', 'gzip'));
-        expect(
-          headers[5],
-          isHeader(
-            'set-cookie',
-            'foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1',
-          ),
+        check(headers).length.equals(6);
+        check(headers[0]).isHeader(':status', '200');
+        check(headers[1]).isHeader('cache-control', 'private');
+        check(headers[2]).isHeader('date', 'Mon, 21 Oct 2013 20:13:22 GMT');
+        check(headers[3]).isHeader('location', 'https://www.example.com');
+        check(headers[4]).isHeader('content-encoding', 'gzip');
+        check(headers[5]).isHeader(
+          'set-cookie',
+          'foo=ASDJKHQKBZXOQWEOPIUAXQWEOIU; max-age=3600; version=1',
         );
       });
     });
@@ -598,9 +593,9 @@ void main() {
           0x84,
         ], maxHeaderListSize: 38);
 
-        expect(result.headerListSize, 38);
-        expect(result.headerListSizeExceeded, isFalse);
-        expect(result.headers, [isHeader(':path', '/')]);
+        check(result.headerListSize).equals(38);
+        check(result.headerListSizeExceeded).isFalse;
+        check(result.headers).single.isHeader(':path', '/');
       });
 
       test('discards retained headers one byte over the decoded limit', () {
@@ -610,9 +605,9 @@ void main() {
           0x84,
         ], maxHeaderListSize: 37);
 
-        expect(result.headerListSize, 38);
-        expect(result.headerListSizeExceeded, isTrue);
-        expect(result.headers, isEmpty);
+        check(result.headerListSize).equals(38);
+        check(result.headerListSizeExceeded).isTrue;
+        check(result.headers).isEmpty;
       });
 
       test('bounds repeated indexed-field amplification', () {
@@ -623,9 +618,9 @@ void main() {
           maxHeaderListSize: 8 * 1024,
         );
 
-        expect(result.headerListSize, 300 * 38);
-        expect(result.headerListSizeExceeded, isTrue);
-        expect(result.headers, isEmpty);
+        check(result.headerListSize).equals(300 * 38);
+        check(result.headerListSizeExceeded).isTrue;
+        check(result.headers).isEmpty;
       });
 
       test('counts Huffman-expanded values against the decoded limit', () {
@@ -652,9 +647,9 @@ void main() {
           maxHeaderListSize: 56,
         );
 
-        expect(result.headerListSize, 57);
-        expect(result.headerListSizeExceeded, isTrue);
-        expect(result.headers, isEmpty);
+        check(result.headerListSize).equals(57);
+        check(result.headerListSizeExceeded).isTrue;
+        check(result.headers).isEmpty;
       });
 
       test('preserves dynamic-table synchronization after discarding', () {
@@ -670,16 +665,16 @@ void main() {
           oversizedBlock,
           maxHeaderListSize: 40,
         );
-        expect(rejected.headerListSize, 78);
-        expect(rejected.headerListSizeExceeded, isTrue);
-        expect(rejected.headers, isEmpty);
+        check(rejected.headerListSize).equals(78);
+        check(rejected.headerListSizeExceeded).isTrue;
+        check(rejected.headers).isEmpty;
 
         final next = context.decoder.decodeWithLimit(
           TestHelper.dynamicTableLookup(0),
           maxHeaderListSize: 40,
         );
-        expect(next.headerListSizeExceeded, isFalse);
-        expect(next.headers, hasLength(1));
+        check(next.headerListSizeExceeded).isFalse;
+        check(next.headers).length.equals(1);
         TestHelper.expectHeader(next.headers.single, 40, charA, charB);
       });
     });
@@ -687,36 +682,32 @@ void main() {
     group('negative-decoder-tests', () {
       test('invalid-integer-encoding', () {
         var context = HPackContext();
-        expect(
+        check(
           () => context.decoder.decode([1 << 6, 0xff]),
-          throwsA(isHPackDecodingException),
-        );
+        ).throws<HPackDecodingException>();
       });
 
       test('index-out-of-table-size', () {
         var context = HPackContext();
-        expect(
+        check(
           () => context.decoder.decode([0x7f]),
-          throwsA(isHPackDecodingException),
-        );
+        ).throws<HPackDecodingException>();
       });
 
       test('invalid-update-dynamic-table-size', () {
         var context = HPackContext();
-        expect(
+        check(
           () => context.decoder.decode([0x3f]),
-          throwsA(isHPackDecodingException),
-        );
+        ).throws<HPackDecodingException>();
       });
 
       test('update-dynamic-table-size-too-high', () {
         var context = HPackContext();
         // Tries to set dynamic table to 4097 (max is 4096 by default)
         var bytes = TestHelper.newInteger(0x20, 5, 4097);
-        expect(
+        check(
           () => context.decoder.decode(bytes),
-          throwsA(isHPackDecodingException),
-        );
+        ).throws<HPackDecodingException>();
       });
     });
 
@@ -733,10 +724,9 @@ void main() {
       test('update-dynamic-table-size-too-high', () {
         var context = HPackContext();
         // Sets dynamic table to 4096
-        expect(
+        check(
           context.decoder.decode(TestHelper.newInteger(0x20, 5, 4096)),
-          <void>[],
-        );
+        ).isEmpty;
       });
 
       test('dynamic table entry', () {
@@ -757,7 +747,7 @@ void main() {
         buffer.addAll(TestHelper.dynamicTableLookup(2));
 
         headers = context.decoder.decode(buffer);
-        expect(headers, hasLength(11));
+        check(headers).length.equals(11);
         TestHelper.expectHeader(headers[0], 2048, char0, charA);
         TestHelper.expectHeader(headers[1], 2048, char1, charB);
 
@@ -778,21 +768,20 @@ void main() {
         headers = context.decoder.decode(
           TestHelper.setDynamicTableSize(4096 - 1),
         );
-        expect(headers, hasLength(0));
+        check(headers).isEmpty;
 
         headers = context.decoder.decode(TestHelper.dynamicTableLookup(0));
-        expect(headers, hasLength(1));
+        check(headers).length.equals(1);
         TestHelper.expectHeader(headers[0], 1024, char1, charD);
 
         headers = context.decoder.decode(TestHelper.dynamicTableLookup(1));
-        expect(headers, hasLength(1));
+        check(headers).length.equals(1);
         TestHelper.expectHeader(headers[0], 1024, char0, charC);
 
         // Since we reduce the size by 1 byte, the last entry must be gone now.
-        expect(
+        check(
           () => context.decoder.decode(TestHelper.dynamicTableLookup(2)),
-          throwsA(isHPackDecodingException),
-        );
+        ).throws<HPackDecodingException>();
       });
     });
 
@@ -800,7 +789,7 @@ void main() {
       test('simple-encoding', () {
         var context = HPackContext();
         var headers = [Header.ascii('key', 'value')];
-        expect(context.encoder.encode(headers), [
+        check(context.encoder.encode(headers)).deepEquals([
           0x00,
           0x03,
           0x6b,
@@ -821,12 +810,11 @@ void main() {
           Header([0x42], List.filled(300, 0x84)),
         ];
 
-        expect(
+        check(
           context.decoder.decode(context.encoder.encode(headers)).first,
-          equalsHeader(headers.first),
-        );
+        ).equalsHeader(headers.first);
 
-        expect(context.encoder.encode(headers), [
+        check(context.encoder.encode(headers)).deepEquals([
           // Literal Header Field with Incremental Indexing - Indexed Name
           0x00,
 
@@ -932,41 +920,19 @@ class TestHelper {
 
   static void expectHeader(Header h, int len, int nameChar, int valueChar) {
     var data = h.value;
-    expect(data, hasLength(len - 32 - 1));
+    check(data).length.equals(len - 32 - 1);
     for (var i = 0; i < data.length; i++) {
-      expect(data[i], valueChar);
+      check(data[i]).equals(valueChar);
     }
   }
 }
 
-/// A matcher for HuffmannDecodingExceptions.
-const Matcher isHPackDecodingException = TypeMatcher<HPackDecodingException>();
+extension HeaderChecks on Subject<Header> {
+  void isHeader(String name, String value) =>
+      equalsHeader(Header.ascii(name, value));
 
-class _HeaderMatcher extends Matcher {
-  final Header header;
-
-  _HeaderMatcher(this.header);
-
-  @override
-  Description describe(Description description) => description.add('Header');
-
-  @override
-  bool matches(Object? item, Map matchState) {
-    return item is Header &&
-        _compareLists(item.name, header.name) &&
-        _compareLists(item.value, header.value);
-  }
-
-  bool _compareLists(List<int> a, List<int> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
+  void equalsHeader(Header header) {
+    has('name', (h) => h.name).deepEquals(header.name);
+    has('value', (h) => h.value).deepEquals(header.value);
   }
 }
-
-Matcher isHeader(String name, String value) =>
-    _HeaderMatcher(Header.ascii(name, value));
-
-Matcher equalsHeader(Header header) => _HeaderMatcher(header);
