@@ -1,3 +1,10 @@
+## 3.2.2-wip
+
+- Propagate connection-level send-window and socket backpressure to outgoing
+  stream producers (CVE-2019-9517), count unread `WINDOW_UPDATE` replies
+  toward the queued reply limit, and avoid quadratic byte copying when
+  fragmenting non-`Uint8List` payloads across small windows (CVE-2019-9511).
+
 ## 3.2.1
 
 - `finish()` and `terminate()` no longer hang when a write to the socket fails
