@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
@@ -68,6 +69,15 @@ void main() {
   });
 
   group('#bodyBytes', () {
+    test('respects the offset and length of a typed data view', () {
+      final bytes = Int8List.fromList([1, 2, 3, 4]);
+      final request = http.Request('POST', dummyUrl)
+        ..bodyBytes = Int8List.sublistView(bytes, 1, 3);
+
+      expect(request.bodyBytes, [2, 3]);
+      expect(request.contentLength, 2);
+    });
+
     test('defaults to empty', () {
       var request = http.Request('POST', dummyUrl);
       expect(request.bodyBytes, isEmpty);
