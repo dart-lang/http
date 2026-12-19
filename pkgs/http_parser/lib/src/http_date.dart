@@ -42,7 +42,7 @@ String formatHttpDate(DateTime date) {
     ..write(' ')
     ..write(_months[date.month - 1])
     ..write(' ')
-    ..write(date.year.toString())
+    ..write(date.year.toString().padLeft(4, '0'))
     ..write(date.hour <= 9 ? ' 0' : ' ')
     ..write(date.hour.toString())
     ..write(date.minute <= 9 ? ':0' : ':')
