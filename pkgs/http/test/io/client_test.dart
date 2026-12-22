@@ -109,6 +109,147 @@ void main() {
     expect(body2.body, isNotEmpty);
   });
 
+  test('aborting while connection is opening throws promptly', () async {
+    final errors = <Object>[];
+    Object? result;
+    await runZonedGuarded(() async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final sockets = <Socket>[];
+      final accepted = Completer<void>();
+      server.listen((socket) {
+        sockets.add(socket);
+        socket.listen((_) {}, onError: (_) {});
+        if (!accepted.isCompleted) accepted.complete();
+      });
+      final client = http_io.IOClient(
+          HttpClient()..connectionTimeout = const Duration(seconds: 30));
+      try {
+        final abortTrigger = Completer<void>();
+        final request = http.AbortableRequest(
+            'GET', Uri.parse('https://127.0.0.1:${server.port}/'),
+            abortTrigger: abortTrigger.future);
+        final responseFuture = client.send(request);
+        await accepted.future.timeout(const Duration(seconds: 2));
+        abortTrigger.complete();
+        try {
+          result = await responseFuture.timeout(const Duration(seconds: 1));
+        } catch (error) {
+          result = error;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      } finally {
+        client.close();
+        for (final socket in sockets) {
+          socket.destroy();
+        }
+        await server.close();
+      }
+    }, (e, _) => errors.add(e));
+    expect(result, isA<http.RequestAbortedException>());
+    expect(errors, isEmpty);
+  });
+
+  test('aborting while queued throws promptly and releases the queue',
+      () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <Socket>[];
+    final requestLines = <String>[];
+    final firstRequest = Completer<void>();
+    final releaseFirst = Completer<void>();
+    void respond(Socket socket) {
+      socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n'
+          'Connection: close\r\n\r\nok');
+      unawaited(socket.flush().then((_) => socket.close(), onError: (_) {}));
+    }
+
+    server.listen((socket) {
+      sockets.add(socket);
+      final buffer = StringBuffer();
+      var handled = false;
+      socket.listen((data) {
+        if (handled) return;
+        buffer.write(latin1.decode(data));
+        final text = buffer.toString();
+        if (!text.contains('\r\n\r\n')) return;
+        handled = true;
+        requestLines.add(text.split('\r\n').first);
+        if (requestLines.length == 1) {
+          firstRequest.complete();
+          unawaited(releaseFirst.future.then((_) => respond(socket)));
+        } else {
+          respond(socket);
+        }
+      }, onError: (_) {});
+    });
+    final client = http_io.IOClient(HttpClient()..maxConnectionsPerHost = 1);
+    try {
+      final firstResponseFuture = client.send(
+          http.Request('GET', Uri.http('127.0.0.1:${server.port}', '/first')));
+      unawaited(firstResponseFuture.then((_) {}, onError: (_) {}));
+      await firstRequest.future.timeout(const Duration(seconds: 2));
+
+      final alreadyAbortedFuture = client.send(http.AbortableRequest(
+          'GET', Uri.http('127.0.0.1:${server.port}', '/already'),
+          abortTrigger: Future<void>.value()));
+      await expectLater(
+          alreadyAbortedFuture.timeout(const Duration(seconds: 1)),
+          throwsA(isA<http.RequestAbortedException>()));
+
+      final abortTrigger = Completer<void>();
+      final queuedFuture = client.send(http.AbortableRequest(
+          'GET', Uri.http('127.0.0.1:${server.port}', '/second'),
+          abortTrigger: abortTrigger.future));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      abortTrigger.complete();
+      await expectLater(queuedFuture.timeout(const Duration(seconds: 1)),
+          throwsA(isA<http.RequestAbortedException>()));
+
+      releaseFirst.complete();
+      final firstResponse =
+          await firstResponseFuture.timeout(const Duration(seconds: 2));
+      expect(await firstResponse.stream.bytesToString(), 'ok');
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final thirdResponse = await client
+          .send(http.Request(
+              'GET', Uri.http('127.0.0.1:${server.port}', '/third')))
+          .timeout(const Duration(seconds: 2));
+      expect(await thirdResponse.stream.bytesToString(), 'ok');
+      expect(requestLines, ['GET /first HTTP/1.1', 'GET /third HTTP/1.1']);
+    } finally {
+      client.close();
+      for (final socket in sockets) {
+        socket.destroy();
+      }
+      await server.close();
+    }
+  });
+
+  test('already completed abort trigger fails without opening a connection',
+      () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    var accepted = 0;
+    final subscription = server.listen((socket) {
+      accepted++;
+      socket.destroy();
+    });
+    final client = http_io.IOClient(HttpClient());
+    try {
+      final request = http.AbortableRequest(
+          'GET', Uri.parse('https://127.0.0.1:${server.port}/'),
+          abortTrigger: Future<void>.value());
+      await expectLater(
+          client.send(request).timeout(const Duration(seconds: 1)),
+          throwsA(isA<http.RequestAbortedException>()));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(accepted, 0);
+    } finally {
+      client.close();
+      await subscription.cancel();
+      await server.close();
+    }
+  });
+
   test('#send a StreamedRequest', () async {
     var client = http.Client();
     var request = http.StreamedRequest('POST', serverUrl)
