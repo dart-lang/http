@@ -1,3 +1,8 @@
+## 4.1.4-wip
+
+* Pad years below 1000 to four digits in `formatHttpDate` so the result can be
+  parsed by `parseHttpDate`.
+
 ## 4.1.3
 
 * **BREAKING:** Apply the RFC 9110 50-year rule when parsing RFC 850 dates.

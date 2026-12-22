@@ -42,7 +42,9 @@ String formatHttpDate(DateTime date) {
     ..write(' ')
     ..write(_months[date.month - 1])
     ..write(' ')
-    ..write(date.year.toString())
+    // RFC 2822, Section 3.3 specifies at least four digits for the year.
+    // RFC 9110, Section 5.6.7 requires exactly four in IMF-fixdate.
+    ..write(date.year.toString().padLeft(4, '0'))
     ..write(date.hour <= 9 ? ' 0' : ' ')
     ..write(date.hour.toString())
     ..write(date.minute <= 9 ? ':0' : ':')
