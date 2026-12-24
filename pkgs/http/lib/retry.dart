@@ -160,8 +160,12 @@ final class RetryClient extends BaseClient {
     final splitter = StreamSplitter(request.finalize());
 
     var aborted = false;
+    void Function()? endPause;
     if (request case Abortable(:final abortTrigger?)) {
-      unawaited(abortTrigger.whenComplete(() => aborted = true));
+      unawaited(abortTrigger.whenComplete(() {
+        aborted = true;
+        endPause?.call();
+      }));
     }
 
     var i = 0;
@@ -198,7 +202,18 @@ final class RetryClient extends BaseClient {
         (final response?, final retryDelay?) => retryDelay.call(response, i),
         (_, _) => null,
       };
-      await Future<void>.delayed(retryDelay ?? _delay(i));
+      final pauseDuration = retryDelay ?? _delay(i);
+      if (!aborted) {
+        final pause = Completer<void>();
+        final timer = Timer(pauseDuration, pause.complete);
+        endPause = () {
+          timer.cancel();
+          if (!pause.isCompleted) pause.complete();
+        };
+        await pause.future;
+      }
+      if (aborted) throw RequestAbortedException(request.url);
+
       await _onRetry?.call(request, response, i);
       i++;
     }

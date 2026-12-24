@@ -362,6 +362,139 @@ void main() {
     );
   });
 
+  group('abort before a retry', () {
+    late Completer<void> abortTrigger;
+    late int sendCount;
+    late int onRetryCount;
+    Object? result;
+
+    void send({
+      Response Function()? respond,
+      FutureOr<bool> Function(BaseResponse)? when,
+      FutureOr<bool> Function(Object, StackTrace)? whenError,
+      Duration delay = const Duration(seconds: 5),
+      void Function()? onRetry,
+    }) {
+      abortTrigger = Completer<void>();
+      sendCount = 0;
+      onRetryCount = 0;
+      result = null;
+
+      final client = RetryClient(
+        MockClient((_) async {
+          sendCount++;
+          return respond?.call() ?? Response('', 503);
+        }),
+        retries: 1,
+        when: when ?? (response) => response.statusCode == 503,
+        whenError: whenError ?? (_, __) => true,
+        delay: (_) => delay,
+        onRetry: (_, __, ___) {
+          onRetryCount++;
+          onRetry?.call();
+        },
+      );
+      final request = AbortableRequest(
+        'GET',
+        Uri.http('example.org', ''),
+        abortTrigger: abortTrigger.future,
+      );
+      client.send(request).then<void>(
+            (response) => result = response.statusCode,
+            onError: (Object error) => result = error,
+          );
+    }
+
+    void expectAbortedWithoutRetry(FakeAsync fake) {
+      expect(result, isA<RequestAbortedException>());
+      expect(sendCount, equals(1));
+      expect(onRetryCount, equals(0));
+      expect(fake.pendingTimers, isEmpty);
+    }
+
+    test('ends the delay after a retryable response', () {
+      FakeAsync().run((fake) {
+        send();
+        fake.elapse(const Duration(seconds: 1));
+        expect(result, isNull);
+
+        abortTrigger.complete();
+        fake.flushMicrotasks();
+
+        expectAbortedWithoutRetry(fake);
+      });
+    });
+
+    test('ends the delay after a thrown error', () {
+      FakeAsync().run((fake) {
+        send(respond: () => throw StateError('retry'));
+        fake.elapse(const Duration(seconds: 1));
+        expect(result, isNull);
+
+        abortTrigger.complete();
+        fake.flushMicrotasks();
+
+        expectAbortedWithoutRetry(fake);
+      });
+    });
+
+    test('skips a zero delay when aborted in when()', () {
+      FakeAsync().run((fake) {
+        send(
+          when: (_) {
+            abortTrigger.complete();
+            return true;
+          },
+          delay: Duration.zero,
+        );
+        fake.elapse(Duration.zero);
+
+        expectAbortedWithoutRetry(fake);
+      });
+    });
+
+    test('skips a zero delay when aborted in whenError()', () {
+      FakeAsync().run((fake) {
+        send(
+          respond: () => throw StateError('retry'),
+          whenError: (_, __) {
+            abortTrigger.complete();
+            return true;
+          },
+          delay: Duration.zero,
+        );
+        fake.elapse(Duration.zero);
+
+        expectAbortedWithoutRetry(fake);
+      });
+    });
+
+    test('prevents the retry when aborted in onRetry()', () {
+      FakeAsync().run((fake) {
+        send(onRetry: () => abortTrigger.complete());
+        fake.elapse(const Duration(seconds: 5));
+
+        expect(result, isA<RequestAbortedException>());
+        expect(sendCount, equals(1));
+        expect(onRetryCount, equals(1));
+      });
+    });
+
+    test('does not affect a retry that is not aborted', () {
+      FakeAsync().run((fake) {
+        send(respond: () => Response('', sendCount == 1 ? 503 : 200));
+        fake.elapse(const Duration(seconds: 4));
+        expect(sendCount, equals(1));
+
+        fake.elapse(const Duration(seconds: 1));
+
+        expect(result, equals(200));
+        expect(onRetryCount, equals(1));
+        expect(fake.pendingTimers, isEmpty);
+      });
+    });
+  });
+
   test('retryDelay callback is used when Retry-After header is present', () {
     FakeAsync().run((fake) {
       var count = 0;
