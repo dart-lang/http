@@ -162,6 +162,26 @@ void main() {
         );
       });
 
+      test('keeps a timestamp exactly 50 years ahead', () {
+        final now = DateTime.now().toUtc();
+        final cutoff = DateTime.utc(now.year + 50, now.month, now.day, now.hour,
+            now.minute, now.second);
+
+        expect(parseHttpDate(_rfc850(cutoff)), cutoff);
+      });
+
+      test('rolls a timestamp more than 50 years ahead back a century', () {
+        final now = DateTime.now().toUtc();
+        final cutoff = DateTime.utc(now.year + 50, now.month, now.day, now.hour,
+            now.minute, now.second);
+        final past = cutoff.add(const Duration(minutes: 1));
+
+        expect(
+            parseHttpDate(_rfc850(past)),
+            DateTime.utc(past.year - 100, past.month, past.day, past.hour,
+                past.minute, past.second));
+      });
+
       test('whitespace is required', () {
         expect(() => parseHttpDate('Sunday,06-Nov-94 08:49:37 GMT'),
             throwsFormatException);
@@ -349,4 +369,36 @@ void main() {
       });
     });
   });
+}
+
+/// Formats [time] as an RFC 850 date, the form [parseHttpDate] reads with a
+/// two-digit year.
+String _rfc850(DateTime time) {
+  const weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${weekdays[time.weekday - 1]}, ${two(time.day)}-'
+      '${months[time.month - 1]}-${two(time.year % 100)} '
+      '${two(time.hour)}:${two(time.minute)}:${two(time.second)} GMT';
 }

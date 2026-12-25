@@ -73,15 +73,27 @@ DateTime parseHttpDate(String date) =>
         // two-digit year, MUST interpret a timestamp that appears to be more
         // than 50 years in the future as representing the most recent year
         // in the past that had the same last two digits.
-        final currentYear = DateTime.now().toUtc().year;
-        var year = currentYear - currentYear % 100 + _parseInt(scanner, 2);
-        if (year > currentYear + 50) year -= 100;
+        //
+        // The rule is about the timestamp, not only its year: a date 50 years
+        // and a minute ahead sits in a year exactly 50 years ahead, yet it is
+        // more than 50 years in the future, so the whole timestamp is compared
+        // against the cutoff.
+        final now = DateTime.now().toUtc();
+        final currentYear = now.year;
+        final year = currentYear - currentYear % 100 + _parseInt(scanner, 2);
         scanner.expect(' ');
         final time = _parseTime(scanner);
         scanner.expect(' GMT');
         scanner.expectDone();
 
-        return _makeDateTime(year, month, day, time);
+        final date = _makeDateTime(year, month, day, time);
+        final cutoff = DateTime.utc(now.year + 50, now.month, now.day, now.hour,
+            now.minute, now.second);
+        if (date.isAfter(cutoff)) {
+          return _makeDateTime(year - 100, month, day, time);
+        }
+
+        return date;
       }
 
       // RFC 1123 and asctime both start with a short weekday.
