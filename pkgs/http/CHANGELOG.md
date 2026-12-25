@@ -1,3 +1,9 @@
+## 1.7.1
+
+* Clarify in the `IOClient` documentation that non-2xx responses do not
+  throw `ClientException` from `get`/`send`; only `read`/`readBytes` throw
+  for status codes of 400 or above.
+
 ## 1.7.0
 
 * Add `retryDelay` callback to `RetryClient` to allow response-aware retry
