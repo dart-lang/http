@@ -1,3 +1,9 @@
+## 4.1.4-wip
+
+* Accept a tab inside a quoted string, as RFC 9110 allows. A media type such as
+  `text/plain; foo="a<TAB>b"`, with a tab between the `a` and the `b`, is legal,
+  but parsing it threw a `FormatException`.
+
 ## 4.1.3
 
 * **BREAKING:** Apply the RFC 9110 50-year rule when parsing RFC 850 dates.

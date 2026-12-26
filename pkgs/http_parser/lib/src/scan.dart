@@ -12,11 +12,12 @@ final _lws = RegExp(r'(?:\r\n)?[ \t]+');
 
 /// A quoted string.
 ///
-/// [RFC-2616 2.2](https://datatracker.ietf.org/doc/html/rfc2616#section-2.2)
+/// [RFC 9110 5.6.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.4)
 /// defines the `quoted-string` production. This expression is identical to
-/// the RFC definition expect that, in this regex, `qdtext` is not allowed to
-/// contain `"\"`.
-final _quotedString = RegExp(r'"(?:[^"\x00-\x1F\x7F\\]|\\.)*"');
+/// the RFC definition except that, in this regex, `qdtext` is not allowed to
+/// contain `"\"`. `qdtext` includes `HTAB`, so a tab is allowed here; the
+/// other control characters are not.
+final _quotedString = RegExp(r'"(?:[^"\x00-\x08\x0A-\x1F\x7F\\]|\\.)*"');
 
 /// A quoted pair.
 final _quotedPair = RegExp(r'\\(.)');

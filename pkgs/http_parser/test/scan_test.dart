@@ -42,6 +42,12 @@ void main() {
       expect(scanner.position, 6);
     });
 
+    test('quoted with a tab', () {
+      final scanner = StringScanner('"a\tb"');
+      expect(expectQuotedString(scanner), 'a\tb');
+      expect(scanner.isDone, isTrue);
+    });
+
     test(r'escaped \', () {
       final scanner = StringScanner(r'"escaped: \\"');
       expect(expectQuotedString(scanner), r'escaped: \');
