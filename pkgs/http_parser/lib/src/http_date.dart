@@ -58,6 +58,10 @@ String formatHttpDate(DateTime date) {
 /// This follows [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.7).
 /// It will throw a [FormatException] if [date] is invalid.
 DateTime parseHttpDate(String date) =>
+    parseHttpDateAt(date, DateTime.now().toUtc());
+
+/// Parses an HTTP date relative to the UTC reference time [now].
+DateTime parseHttpDateAt(String date, DateTime now) =>
     wrapFormatException('HTTP date', date, () {
       final scanner = StringScanner(date);
 
@@ -73,13 +77,18 @@ DateTime parseHttpDate(String date) =>
         // two-digit year, MUST interpret a timestamp that appears to be more
         // than 50 years in the future as representing the most recent year
         // in the past that had the same last two digits.
-        final currentYear = DateTime.now().toUtc().year;
-        var year = currentYear - currentYear % 100 + _parseInt(scanner, 2);
-        if (year > currentYear + 50) year -= 100;
+        final twoDigitYear = _parseInt(scanner, 2);
         scanner.expect(' ');
         final time = _parseTime(scanner);
         scanner.expect(' GMT');
         scanner.expectDone();
+
+        final cutoff = DateTime.utc(now.year + 50, now.month, now.day, now.hour,
+            now.minute, now.second);
+        var year = cutoff.year - cutoff.year % 100 + twoDigitYear;
+        final candidate =
+            DateTime.utc(year, month, day, time.hour, time.minute, time.second);
+        if (candidate.isAfter(cutoff)) year -= 100;
 
         return _makeDateTime(year, month, day, time);
       }
