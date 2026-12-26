@@ -1,3 +1,8 @@
+## 4.1.4-wip
+
+* Compare the full timestamp when applying the RFC 9110 50-year rule to RFC 850
+  dates, including when the cutoff falls in the next century.
+
 ## 4.1.3
 
 * **BREAKING:** Apply the RFC 9110 50-year rule when parsing RFC 850 dates.
