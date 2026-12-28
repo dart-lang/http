@@ -68,6 +68,12 @@ class _IOStreamedResponseV2 extends IOStreamedResponse
 /// callers to get more detailed exception information for socket-level
 /// failures, if desired.
 ///
+/// Note that a non-2xx HTTP status code is not, by itself, an exception:
+/// methods such as `get` and `send` return the response whatever its status
+/// code, so callers should check `response.statusCode` themselves. Only
+/// `read` and `readBytes` throw a [ClientException] for a status code of
+/// 400 or above, in addition to the transport failures described above.
+///
 /// For example:
 /// ```dart
 /// final client = http.Client();
@@ -75,11 +81,13 @@ class _IOStreamedResponseV2 extends IOStreamedResponse
 /// try {
 ///   data = await client.read(Uri.https('example.com', ''));
 /// } on SocketException catch (e) {
-///   // Exception is transport-related, check `e.osError` for more details.
+///   // Transport failure at the socket level; check `e.osError` for more
+///   // details. Only catch `SocketException` separately if those details
+///   // are needed and the code only runs with `IOClient`.
 /// } on http.ClientException catch (e) {
-///   // Exception is HTTP-related (e.g. the server returned a 404 status code).
-///   // If the handler for `SocketException` were removed then all exceptions
-///   // would be caught by this handler.
+///   // Another transport failure, or `read`/`readBytes` received a status
+///   // code of 400 or above. If the handler for `SocketException` were
+///   // removed then all exceptions would be caught by this handler.
 /// }
 /// ```
 class IOClient extends BaseClient {
