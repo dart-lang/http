@@ -34,3 +34,12 @@ const int $a = 0x61;
 
 /// Character `f`.
 const int $f = 0x66;
+
+/// Character `;`.
+const int $semicolon = 0x3b;
+
+/// Character space.
+const int $space = 0x20;
+
+/// Character tab.
+const int $tab = 0x09;

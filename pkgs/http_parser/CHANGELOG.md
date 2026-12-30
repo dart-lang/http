@@ -1,5 +1,7 @@
 ## 4.1.3
 
+* Fixed `chunkedCoding` decoding to ignore chunk extensions and trailer
+  fields instead of throwing a `FormatException`.
 * **BREAKING:** Apply the RFC 9110 50-year rule when parsing RFC 850 dates.
   Previously, two-digit years were always interpreted as years between 1900
   and 1999.

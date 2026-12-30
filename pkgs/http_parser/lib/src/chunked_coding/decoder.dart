@@ -99,6 +99,12 @@ class _Sink extends ByteConversionSinkBase {
         case _State.size:
           if (bytes[start] == $cr) {
             _state = _State.sizeBeforeLF;
+          } else if (bytes[start] == $semicolon ||
+              bytes[start] == $space ||
+              bytes[start] == $tab) {
+            // Chunk extensions (and the whitespace before them) carry no
+            // body data, so skip everything up to the CR.
+            _state = _State.extension;
           } else {
             // Shift four bits left since a single hex digit contains four bits
             // of information.
@@ -110,9 +116,17 @@ class _Sink extends ByteConversionSinkBase {
           }
           start++;
 
+        case _State.extension:
+          if (bytes[start] == $cr) {
+            _state = _State.sizeBeforeLF;
+          } else if (bytes[start] == $lf) {
+            throw FormatException('Expected CR.', bytes, start);
+          }
+          start++;
+
         case _State.sizeBeforeLF:
           assertCurrentChar($lf, 'LF');
-          _state = _size == 0 ? _State.endBeforeCR : _State.body;
+          _state = _size == 0 ? _State.trailerStart : _State.body;
           start++;
 
         case _State.body:
@@ -133,9 +147,24 @@ class _Sink extends ByteConversionSinkBase {
           _state = _State.boundary;
           start++;
 
-        case _State.endBeforeCR:
-          assertCurrentChar($cr, 'CR');
-          _state = _State.endBeforeLF;
+        case _State.trailerStart:
+          // An empty line ends the trailer section. Any other line is a
+          // trailer field, which is skipped.
+          _state =
+              bytes[start] == $cr ? _State.endBeforeLF : _State.trailerLine;
+          start++;
+
+        case _State.trailerLine:
+          if (bytes[start] == $cr) {
+            _state = _State.trailerLineBeforeLF;
+          } else if (bytes[start] == $lf) {
+            throw FormatException('Expected CR.', bytes, start);
+          }
+          start++;
+
+        case _State.trailerLineBeforeLF:
+          assertCurrentChar($lf, 'LF');
+          _state = _State.trailerStart;
           start++;
 
         case _State.endBeforeLF:
@@ -195,8 +224,13 @@ enum _State {
   /// The parser has parsed at least one digit of the chunk size header, but has
   /// not yet parsed the `CR LF` sequence that indicates the end of that header.
   ///
-  /// Transitions to [sizeBeforeLF].
+  /// Transitions to [extension] or [sizeBeforeLF].
   size,
+
+  /// The parser is skipping a chunk extension after the chunk size.
+  ///
+  /// Transitions to [sizeBeforeLF].
+  extension,
 
   /// The parser has parsed the chunk size header and the CR character after it,
   /// but not the LF.
@@ -222,14 +256,25 @@ enum _State {
   // Transitions to [boundary].
   bodyBeforeLF,
 
-  /// The parser has parsed the final empty chunk but not the CR LF sequence
-  /// that follows it.
+  /// The parser has parsed the final empty chunk and is at the start of a
+  /// trailer line, or of the empty line that ends the message.
   ///
-  /// Transitions to [endBeforeLF].
-  endBeforeCR,
+  /// Transitions to [trailerLine] or [endBeforeLF].
+  trailerStart,
 
-  /// The parser has parsed the final empty chunk and the CR that follows it,
+  /// The parser is skipping a trailer field line.
+  ///
+  /// Transitions to [trailerLineBeforeLF].
+  trailerLine,
+
+  /// The parser has parsed a trailer field line and the CR that follows it,
   /// but not the LF after that.
+  ///
+  /// Transitions to [trailerStart].
+  trailerLineBeforeLF,
+
+  /// The parser has parsed the final empty chunk, any trailers, and the CR
+  /// of the closing empty line, but not the LF after that.
   ///
   /// Transitions to [end].
   endBeforeLF,
