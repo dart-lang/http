@@ -52,6 +52,11 @@ Future<void> main() async {
 
 An example with better error handling is available [here][example].
 
+To try both sides locally, run `dart run example/client_server.dart` from the
+package directory. The [client and server](example/client_server.dart) exchange
+one request over a loopback connection without TLS, print `Hello, HTTP/2!`,
+and exit.
+
 See the [API docs][api] for more details.
 
 ## Pooled `http.Client`
