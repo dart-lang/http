@@ -1,3 +1,9 @@
+## 4.1.4-wip
+
+* Apply the RFC 9110 50-year rule to the whole RFC 850 timestamp, not only its
+  year. A date 50 years and a minute ahead has a year exactly 50 years ahead,
+  so it stayed in the future instead of rolling back to the previous century.
+
 ## 4.1.3
 
 * **BREAKING:** Apply the RFC 9110 50-year rule when parsing RFC 850 dates.
