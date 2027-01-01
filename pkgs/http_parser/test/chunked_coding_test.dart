@@ -194,6 +194,14 @@ void main() {
       expect(chunkedCoding.decode([$0, $cr, $lf, $cr, $lf]), isEmpty);
     });
 
+    test('ignores chunk extensions and trailers', () {
+      expect(
+          chunkedCoding
+              .decode(ascii.encode('3; foo=bar\r\nabc\r\n2; baz\r\nde\r\n'
+                  '0; done=yes\r\nX-Checksum: abc\r\n\r\n')),
+          equals(ascii.encode('abcde')));
+    });
+
     test('parses hex size with leading zeros', () {
       expect(
           chunkedCoding
@@ -352,6 +360,15 @@ void main() {
             equals([
               [1, 2, 3]
             ]));
+      });
+
+      test('ignores extensions and trailers split across chunks', () {
+        for (var byte in ascii
+            .encode('3; foo=bar\r\nabc\r\n0\r\nX-Checksum: abc\r\n\r\n')) {
+          sink.add([byte]);
+        }
+        sink.close();
+        expect(results.expand((chunk) => chunk), equals(ascii.encode('abc')));
       });
 
       test('throws if the sink is closed before the message is done', () {
