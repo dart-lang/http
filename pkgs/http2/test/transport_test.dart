@@ -5,11 +5,13 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/flowcontrol/window.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1, expectAsync2;
+import 'package:test/scaffolding.dart';
 
-import 'src/hpack/hpack_test.dart' show isHeader;
+import 'src/hpack/hpack_test.dart' show HeaderChecks;
 
 void main() {
   group('transport-test', () {
@@ -27,7 +29,7 @@ void main() {
     ) async {
       var clientError = client.ping().catchError(
         expectAsync2((Object e, StackTrace s) {
-          expect(e, isA<TransportException>());
+          check(e).isA<TransportException>();
         }),
       );
       await client.terminate();
@@ -38,14 +40,14 @@ void main() {
       unawaited(
         client.ping().catchError(
           expectAsync2((Object e, StackTrace s) {
-            expect(e, isA<TransportException>());
+            check(e).isA<TransportException>();
           }),
         ),
       );
       unawaited(
         server.ping().catchError(
           expectAsync2((Object e, StackTrace s) {
-            expect(e, isA<TransportException>());
+            check(e).isA<TransportException>();
           }),
         ),
       );
@@ -57,7 +59,7 @@ void main() {
     ) async {
       var clientError = client.ping().catchError(
         expectAsync2((Object e, StackTrace s) {
-          expect(e, isA<TransportException>());
+          check(e).isA<TransportException>();
         }),
       );
       await server.terminate();
@@ -68,14 +70,14 @@ void main() {
       unawaited(
         client.ping().catchError(
           expectAsync2((Object e, StackTrace s) {
-            expect(e, isA<TransportException>());
+            check(e).isA<TransportException>();
           }),
         ),
       );
       unawaited(
         server.ping().catchError(
           expectAsync2((Object e, StackTrace s) {
-            expect(e, isA<TransportException>());
+            check(e).isA<TransportException>();
           }),
         ),
       );
@@ -99,10 +101,10 @@ void main() {
 
           final streams = <ClientTransportStream>[];
           for (var i = 0; i < concurrentStreamLimit; ++i) {
-            expect(client.isOpen, true);
+            check(client.isOpen).isTrue;
             streams.add(client.makeRequest([Header.ascii('a', 'b')]));
           }
-          expect(client.isOpen, false);
+          check(client.isOpen).isFalse;
           for (final stream in streams) {
             stream.sendData([], endStream: true);
           }
@@ -130,11 +132,10 @@ void main() {
     ) async {
       server.incomingStreams.listen(
         expectAsync1((ServerTransportStream stream) async {
-          expect(stream.canPush, false);
-          expect(
+          check(stream.canPush).isFalse;
+          check(
             () => stream.push([Header.ascii('a', 'b')]),
-            throwsA(const TypeMatcher<StateError>()),
-          );
+          ).throws<StateError>();
           stream.sendHeaders([Header.ascii('x', 'y')], endStream: true);
         }),
       );
@@ -144,14 +145,13 @@ void main() {
       ], endStream: true);
 
       var messages = await stream.incomingMessages.toList();
-      expect(messages, hasLength(1));
-      expect(messages[0] is HeadersStreamMessage, true);
-      expect(
+      check(messages).length.equals(1);
+      check(messages[0]).isA<HeadersStreamMessage>();
+      check(
         (messages[0] as HeadersStreamMessage).headers[0],
-        isHeader('x', 'y'),
-      );
+      ).isHeader('x', 'y');
 
-      expect(await stream.peerPushes.toList(), isEmpty);
+      check(await stream.peerPushes.toList()).isEmpty;
     });
 
     transportTest(
@@ -162,12 +162,12 @@ void main() {
       ) async {
         Future serverFun() async {
           await for (final stream in server.incomingStreams) {
-            expect(await stream.incomingMessages.toList(), hasLength(1));
+            check(await stream.incomingMessages.toList()).length.equals(1);
 
             final reset = Completer<void>();
             final pushed = stream.push([Header.ascii('a', 'x' * 40)]);
             pushed.onTerminated = (errorCode) {
-              expect(errorCode, ErrorCode.ENHANCE_YOUR_CALM);
+              check(errorCode).equals(ErrorCode.ENHANCE_YOUR_CALM);
               reset.complete();
             };
             final pushedMessages = pushed.incomingMessages.drain<void>().then(
@@ -185,8 +185,8 @@ void main() {
           final stream = client.makeRequest([
             Header.ascii('request', 'ok'),
           ], endStream: true);
-          expect(await stream.incomingMessages.toList(), hasLength(1));
-          expect(await stream.peerPushes.toList(), isEmpty);
+          check(await stream.incomingMessages.toList()).length.equals(1);
+          check(await stream.peerPushes.toList()).isEmpty;
           await client.finish();
         }
 
@@ -207,10 +207,9 @@ void main() {
       Future<void> serve() async {
         await for (final stream in server.incomingStreams) {
           final messages = await stream.incomingMessages.toList();
-          expect(
+          check(
             (messages.single as HeadersStreamMessage).headers.single,
-            isHeader('large', value),
-          );
+          ).isHeader('large', value);
           stream.sendHeaders([Header.ascii('large', value)], endStream: true);
         }
         await server.finish();
@@ -221,10 +220,9 @@ void main() {
           Header.ascii('large', value),
         ], endStream: true);
         final messages = await stream.incomingMessages.toList();
-        expect(
+        check(
           (messages.single as HeadersStreamMessage).headers.single,
-          isHeader('large', value),
-        );
+        ).isHeader('large', value);
         await client.finish();
       }
 
@@ -247,17 +245,16 @@ void main() {
           await for (ServerTransportStream stream in server.incomingStreams) {
             var pushes = <ServerTransportStream>[];
             for (var i = 0; i < kDefaultStreamLimit; i++) {
-              expect(stream.canPush, true);
+              check(stream.canPush).isTrue;
               pushes.add(stream.push([Header.ascii('a', 'b')]));
             }
 
             // Now we should have reached the limit and we should not be able to
             // create more pushes.
-            expect(stream.canPush, false);
-            expect(
+            check(stream.canPush).isFalse;
+            check(
               () => stream.push([Header.ascii('a', 'b')]),
-              throwsA(const TypeMatcher<StateError>()),
-            );
+            ).throws<StateError>();
 
             // Finish the pushes
             for (var pushedStream in pushes) {
@@ -269,7 +266,7 @@ void main() {
 
             // Finish the stream.
             stream.sendHeaders([Header.ascii('x', 'y')], endStream: true);
-            expect(await stream.incomingMessages.toList(), hasLength(1));
+            check(await stream.incomingMessages.toList()).length.equals(1);
           }
         }
 
@@ -284,28 +281,26 @@ void main() {
               await for (TransportStreamPush pushedStream
                   in stream.peerPushes) {
                 numberOfPushes++;
-                var messages =
-                    await pushedStream.stream.incomingMessages.toList();
-                expect(messages, hasLength(1));
-                expect(
+                var messages = await pushedStream.stream.incomingMessages
+                    .toList();
+                check(messages).length.equals(1);
+                check(
                   (messages[0] as HeadersStreamMessage).headers[0],
-                  isHeader('e', 'nd'),
-                );
-                expect(await pushedStream.stream.peerPushes.toList(), isEmpty);
+                ).isHeader('e', 'nd');
+                check(await pushedStream.stream.peerPushes.toList()).isEmpty;
               }
               return numberOfPushes;
             }
 
             // Wait for the end of the normal stream.
             var messages = await stream.incomingMessages.toList();
-            expect(messages, hasLength(1));
-            expect(messages[0] is HeadersStreamMessage, true);
-            expect(
+            check(messages).length.equals(1);
+            check(messages[0]).isA<HeadersStreamMessage>();
+            check(
               (messages[0] as HeadersStreamMessage).headers[0],
-              isHeader('x', 'y'),
-            );
+            ).isHeader('x', 'y');
 
-            expect(await expectPeerPushes(), kDefaultStreamLimit);
+            check(await expectPeerPushes()).equals(kDefaultStreamLimit);
           }
         }
 
@@ -328,7 +323,7 @@ void main() {
       Future serverFun() async {
         await for (ServerTransportStream stream in server.incomingStreams) {
           stream.sendHeaders([Header.ascii('x', 'y')], endStream: true);
-          expect(await stream.incomingMessages.toList(), hasLength(1));
+          check(await stream.incomingMessages.toList()).length.equals(1);
         }
         await server.finish();
       }
@@ -338,7 +333,7 @@ void main() {
         var stream = client.makeRequest(headers, endStream: true);
         var finishFuture = client.finish();
         var messages = await stream.incomingMessages.toList();
-        expect(messages, hasLength(1));
+        check(messages).length.equals(1);
         await finishFuture;
       }
 
@@ -356,11 +351,11 @@ void main() {
           stream.sendHeaders([Header.ascii('x', 'y')], endStream: true);
           stream.incomingMessages.listen(
             expectAsync1((msg) {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
               readyForError.complete();
             }),
             onError: expectAsync1((Object error) {
-              expect('$error', contains('Stream was terminated by peer'));
+              check('$error').contains('Stream was terminated by peer');
             }),
           );
         }
@@ -395,7 +390,7 @@ void main() {
         var messageList = stream.incomingMessages.toList();
         await messageList.catchError(
           expectAsync1((Object error) {
-            expect('$error', contains('Stream was terminated by peer'));
+            check('$error').contains('Stream was terminated by peer');
             return <StreamMessage>[];
           }),
         );
@@ -414,12 +409,12 @@ void main() {
       Future serverFun() async {
         await for (ServerTransportStream stream in server.incomingStreams) {
           stream.onTerminated = expectAsync1((Object? errorCode) {
-            expect(errorCode, 8);
+            check(errorCode).equals(8);
           }, count: 1);
           stream.sendHeaders([Header.ascii('x', 'y')], endStream: false);
           stream.incomingMessages.listen(
             expectAsync1((msg) {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
             }),
             onError: expectAsync1((Object _) {}, count: 0),
             onDone: expectAsync0(() {
@@ -453,7 +448,7 @@ void main() {
           stream.sendHeaders([Header.ascii('x', 'y')], endStream: false);
           stream.incomingMessages.listen(
             expectAsync1((msg) async {
-              expect(msg, isA<HeadersStreamMessage>());
+              check(msg).isA<HeadersStreamMessage>();
               await readyForError.future;
               stream.terminate();
             }),
@@ -468,7 +463,7 @@ void main() {
         var headers = [Header.ascii('a', 'b')];
         var stream = client.makeRequest(headers, endStream: false);
         stream.onTerminated = expectAsync1((Object? errorCode) {
-          expect(errorCode, 8);
+          check(errorCode).equals(8);
         }, count: 1);
         readyForError.complete();
         await client.finish();
@@ -500,8 +495,8 @@ void main() {
           );
         }
         await server.finish();
-        expect(activeCount, 3);
-        expect(idleCount, 3);
+        check(activeCount).equals(3);
+        check(idleCount).equals(3);
       }
 
       Future clientFun() async {
@@ -524,8 +519,8 @@ void main() {
         // verifying the idleCount, because the stream cleanup runs
         // asynchronously after the stream is closed.
         await Future<void>.value();
-        expect(activeCount, 1);
-        expect(idleCount, 1);
+        check(activeCount).equals(1);
+        check(idleCount).equals(1);
 
         var stream = client.makeRequest([]);
         await stream.outgoingMessages.close();
@@ -538,8 +533,8 @@ void main() {
         await Future<void>.value();
 
         await client.finish();
-        expect(activeCount, 3);
-        expect(idleCount, 3);
+        check(activeCount).equals(3);
+        check(idleCount).equals(3);
       }
 
       await Future.wait([clientFun(), serverFun()]);
@@ -555,10 +550,9 @@ void main() {
         ServerTransportConnection server,
         int expectedStreamFlowcontrolWindow,
       ) async {
-        expect(
+        check(
           expectedStreamFlowcontrolWindow,
-          lessThan(kChunkSize * kNumberOfMessages),
-        );
+        ).isLessThan(kChunkSize * kNumberOfMessages);
 
         var serverSentBytes = 0;
         var flowcontrolWindowFull = Completer<void>();
@@ -595,10 +589,9 @@ void main() {
                 // of adding is [kChunkSize], it could be that we added
                 // [kChunkSize - 1] bytes more than allowed, before getting
                 // the pause event).
-                expect(
+                check(
                   serverSentBytes - kChunkSize + 1,
-                  lessThan(expectedStreamFlowcontrolWindow),
-                );
+                ).isLessThan(expectedStreamFlowcontrolWindow);
                 flowcontrolWindowFull.complete();
               })
               ..onResume = addData
@@ -619,17 +612,16 @@ void main() {
 
           var sub = stream.incomingMessages.listen((message) {
             if (!gotHeadersFrame) {
-              expect(message, isA<HeadersStreamMessage>());
+              check(message).isA<HeadersStreamMessage>();
               gotHeadersFrame = true;
             } else {
-              expect(message, isA<DataStreamMessage>());
+              check(message).isA<DataStreamMessage>();
               var dataMessage = message as DataStreamMessage;
 
               // We're just testing the first byte, to make the test faster.
-              expect(
+              check(
                 dataMessage.bytes[0],
-                ((byteNr ~/ kChunkSize) + (byteNr % kChunkSize)) % 256,
-              );
+              ).equals(((byteNr ~/ kChunkSize) + (byteNr % kChunkSize)) % 256);
 
               byteNr += dataMessage.bytes.length;
             }
@@ -685,7 +677,7 @@ void main() {
             }
           }
           if (path == '/early-response-upload') {
-            expect(requestBytes, 100000);
+            check(requestBytes).equals(100000);
             uploadReceived.complete();
           }
         });
@@ -698,7 +690,7 @@ void main() {
         await for (final m in download.incomingMessages) {
           if (m is DataStreamMessage) downloadBytes += m.bytes.length;
         }
-        expect(downloadBytes, 100000);
+        check(downloadBytes).equals(100000);
 
         // 2. Client sendData(> 65535, endStream: true) when server sends
         // END_STREAM before the upload finishes draining.

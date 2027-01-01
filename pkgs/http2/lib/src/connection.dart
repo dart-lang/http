@@ -200,13 +200,12 @@ abstract class Connection {
     );
 
     // Setup frame reading.
-    var incomingFrames =
-        FrameReader(
-          incoming,
-          acknowledgedSettings,
-          onFieldBlockStart: _startInboundHeaderBlockTimer,
-          onFieldBlockEnd: _cancelInboundHeaderBlockTimer,
-        ).startDecoding();
+    var incomingFrames = FrameReader(
+      incoming,
+      acknowledgedSettings,
+      onFieldBlockStart: _startInboundHeaderBlockTimer,
+      onFieldBlockEnd: _cancelInboundHeaderBlockTimer,
+    ).startDecoding();
     _frameReaderSubscription = incomingFrames.listen(
       (Frame frame) {
         _catchProtocolErrors(() => _handleFrameImpl(frame));

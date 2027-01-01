@@ -5,8 +5,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/async_utils/async_utils.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1;
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('async_utils', () {
@@ -14,52 +16,52 @@ void main() {
       var bi = BufferIndicator();
       bi.bufferEmptyEvents.listen(expectAsync1((_) {}, count: 2));
 
-      expect(bi.wouldBuffer, true);
+      check(bi.wouldBuffer).isTrue;
 
       bi.markUnBuffered();
-      expect(bi.wouldBuffer, false);
+      check(bi.wouldBuffer).isFalse;
 
       bi.markBuffered();
-      expect(bi.wouldBuffer, true);
+      check(bi.wouldBuffer).isTrue;
       bi.markBuffered();
-      expect(bi.wouldBuffer, true);
+      check(bi.wouldBuffer).isTrue;
 
       bi.markUnBuffered();
-      expect(bi.wouldBuffer, false);
+      check(bi.wouldBuffer).isFalse;
       bi.markUnBuffered();
-      expect(bi.wouldBuffer, false);
+      check(bi.wouldBuffer).isFalse;
 
       bi.markBuffered();
-      expect(bi.wouldBuffer, true);
+      check(bi.wouldBuffer).isTrue;
       bi.markBuffered();
-      expect(bi.wouldBuffer, true);
+      check(bi.wouldBuffer).isTrue;
     });
 
     test('buffered-sink', () {
       var c = StreamController<List<int>>();
       var bs = BufferedSink(c);
 
-      expect(bs.bufferIndicator.wouldBuffer, true);
+      check(bs.bufferIndicator.wouldBuffer).isTrue;
       var sub = c.stream.listen(expectAsync1((_) {}, count: 2));
 
-      expect(bs.bufferIndicator.wouldBuffer, false);
+      check(bs.bufferIndicator.wouldBuffer).isFalse;
 
       sub.pause();
       Timer.run(
         expectAsync0(() {
-          expect(bs.bufferIndicator.wouldBuffer, true);
+          check(bs.bufferIndicator.wouldBuffer).isTrue;
           bs.sink.add([1]);
 
           sub.resume();
           Timer.run(
             expectAsync0(() {
-              expect(bs.bufferIndicator.wouldBuffer, false);
+              check(bs.bufferIndicator.wouldBuffer).isFalse;
               bs.sink.add([2]);
 
               Timer.run(
                 expectAsync0(() {
                   sub.cancel();
-                  expect(bs.bufferIndicator.wouldBuffer, false);
+                  check(bs.bufferIndicator.wouldBuffer).isFalse;
                 }),
               );
             }),
@@ -81,21 +83,21 @@ void main() {
       var c = StreamController<List<int>>();
       var writer = BufferedBytesWriter(c);
 
-      expect(writer.bufferIndicator.wouldBuffer, true);
+      check(writer.bufferIndicator.wouldBuffer).isTrue;
 
       var bytesFuture = c.stream.fold<List<int>>([], (b, d) => b..addAll(d));
 
-      expect(writer.bufferIndicator.wouldBuffer, false);
+      check(writer.bufferIndicator.wouldBuffer).isFalse;
 
       writer.add([1, 2]);
       writer.add([3, 4]);
 
       writer.addBufferedData([5, 6]);
-      expect(() => writer.add([7, 8]), throwsStateError);
+      check(() => writer.add([7, 8])).throws<StateError>();
 
       writer.addBufferedData([7, 8]);
       await writer.close();
-      expect(await bytesFuture, [1, 2, 3, 4, 5, 6, 7, 8]);
+      check(await bytesFuture).deepEquals([1, 2, 3, 4, 5, 6, 7, 8]);
     });
   });
 }

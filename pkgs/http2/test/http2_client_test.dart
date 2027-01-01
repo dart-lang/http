@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:http/http.dart' show ClientException, Request;
 import 'package:http2/multiprotocol_server.dart';
 import 'package:http2/src/connection_preface.dart';
@@ -16,12 +17,12 @@ import 'package:http2/src/hpack/hpack.dart';
 import 'package:http2/src/http2_client.dart';
 import 'package:http2/src/settings/settings.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync1, fail;
+import 'package:test/scaffolding.dart';
 
-SecurityContext _serverContext() =>
-    SecurityContext()
-      ..useCertificateChain('test/certificates/server_chain.pem')
-      ..usePrivateKey('test/certificates/server_key.pem', password: 'dartdart');
+SecurityContext _serverContext() => SecurityContext()
+  ..useCertificateChain('test/certificates/server_chain.pem')
+  ..usePrivateKey('test/certificates/server_key.pem', password: 'dartdart');
 
 Future<MultiProtocolHttpServer> _bind() =>
     MultiProtocolHttpServer.bind('localhost', 0, _serverContext());
@@ -127,8 +128,8 @@ void main() {
         Uri.parse('https://localhost:${server.port}/'),
       );
 
-      expect(response.statusCode, 200);
-      expect(response.body, 'hello');
+      check(response.statusCode).equals(200);
+      check(response.body).equals('hello');
 
       client.close();
       await client.closed;
@@ -153,7 +154,7 @@ void main() {
         client.get(Uri.parse('https://localhost:${serverB.port}/')),
       ]);
 
-      expect(client.connectionCount, 2);
+      check(client.connectionCount).equals(2);
 
       client.close();
       await client.closed;
@@ -183,7 +184,7 @@ void main() {
       );
 
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(client.connectionCount, 2);
+      check(client.connectionCount).equals(2);
 
       releaseA.complete();
       releaseB.complete();
@@ -201,8 +202,8 @@ void main() {
       final r1 = await client.get(
         Uri.parse('https://localhost:${server.port}/'),
       );
-      expect(r1.statusCode, 200);
-      expect(client.connectionCount, 1);
+      check(r1.statusCode).equals(200);
+      check(client.connectionCount).equals(1);
 
       await server.connections.single.finish();
       await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -210,8 +211,8 @@ void main() {
       final r2 = await client.get(
         Uri.parse('https://localhost:${server.port}/'),
       );
-      expect(r2.statusCode, 200);
-      expect(r2.body, 'ok');
+      check(r2.statusCode).equals(200);
+      check(r2.body).equals('ok');
 
       client.close();
       await client.closed;
@@ -240,10 +241,10 @@ void main() {
 
       release.complete();
       final responses = await Future.wait([requestA, requestB]);
-      expect(responses.map((r) => r.statusCode), everyElement(200));
-      expect(server.connections, hasLength(2));
+      check(responses.map((r) => r.statusCode)).every(.it()..equals(200));
+      check(server.connections).length.equals(2);
 
-      expect(client.connectionCount, 2);
+      check(client.connectionCount).equals(2);
 
       client.close();
       await client.closed;
@@ -263,11 +264,11 @@ void main() {
       final first = await client.send(Request('GET', url));
       final second = await client.send(Request('GET', url));
 
-      expect(client.connectionCount, 2);
+      check(client.connectionCount).equals(2);
 
       gate.complete();
-      expect(await first.stream.bytesToString(), 'ok');
-      expect(await second.stream.bytesToString(), 'ok');
+      check(await first.stream.bytesToString()).equals('ok');
+      check(await second.stream.bytesToString()).equals('ok');
 
       client.close();
       await client.closed;
@@ -293,8 +294,8 @@ void main() {
       await first.stream.listen((_) {}).cancel();
 
       final second = await client.get(url);
-      expect(second.statusCode, 200);
-      expect(client.connectionCount, 1);
+      check(second.statusCode).equals(200);
+      check(client.connectionCount).equals(1);
 
       gate.complete();
       client.close();
@@ -310,17 +311,14 @@ void main() {
 
       final first = await client.send(Request('GET', url));
       await server.connections.single.terminate();
-      await expectLater(
-        first.stream.drain<void>(),
-        throwsA(isA<ClientException>()),
-      );
+      await check(first.stream.drain<void>()).throws<ClientException>();
       // The connection died under the body, so it must have left the pool.
-      expect(client.connectionCount, 0);
+      check(client.connectionCount).equals(0);
 
       gate.complete();
 
       final second = await client.get(url);
-      expect(second.statusCode, 200);
+      check(second.statusCode).equals(200);
 
       client.close();
       await client.closed;
@@ -368,12 +366,11 @@ void main() {
       release.complete();
       final responses = await Future.wait(requests);
 
-      expect(responses.map((r) => r.statusCode), everyElement(200));
-      expect(
+      check(responses.map((r) => r.statusCode)).every(.it()..equals(200));
+      check(
+        because: 'no connection may carry more streams than the server allows',
         peak.values,
-        everyElement(lessThanOrEqualTo(streamLimit)),
-        reason: 'no connection may carry more streams than the server allows',
-      );
+      ).every(.it()..isLessOrEqual(streamLimit));
 
       client.close();
       await client.closed;
@@ -386,10 +383,9 @@ void main() {
       socket.listen((connection) => connection.destroy());
 
       final client = _testClient();
-      await expectLater(
+      await check(
         client.get(Uri.parse('https://localhost:${socket.port}/')),
-        throwsA(isA<ClientException>()),
-      );
+      ).throws<ClientException>();
 
       client.close();
       await client.closed;
@@ -406,10 +402,9 @@ void main() {
         onBadCertificate: (_) => true,
         settingsTimeout: const Duration(milliseconds: 200),
       );
-      await expectLater(
+      await check(
         client.get(Uri.parse('https://localhost:${socket.port}/')),
-        throwsA(isA<ClientException>()),
-      );
+      ).throws<ClientException>();
 
       client.close();
       await client.closed;
@@ -439,12 +434,12 @@ void main() {
       });
 
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(terminated, isFalse);
+      check(terminated).isFalse;
 
       release.complete();
       await request;
       await terminateFuture;
-      expect(terminated, isTrue);
+      check(terminated).isTrue;
 
       await server.close();
     });
@@ -479,7 +474,7 @@ void main() {
         ).startDecoding(),
       );
       Future<Frame> nextFrame() async {
-        expect(await frames.moveNext(), isTrue, reason: 'connection closed');
+        check(because: 'connection closed', await frames.moveNext()).isTrue;
         return frames.current;
       }
 
@@ -504,8 +499,8 @@ void main() {
           break;
         }
       }
-      expect(advertisedStreamWindow, streamWindow);
-      expect(advertisedConnectionWindow, connectionWindow);
+      check(advertisedStreamWindow).equals(streamWindow);
+      check(advertisedConnectionWindow).equals(connectionWindow);
 
       writer.writeHeadersFrame(streamId, [
         Header.ascii(':status', '200'),
@@ -531,7 +526,7 @@ void main() {
           );
         }
       }
-      expect(received, isEmpty);
+      check(received).isEmpty;
 
       // Resuming lets the client consume the window and grant it back.
       body.resume();
@@ -542,11 +537,11 @@ void main() {
           granted += frame.windowSizeIncrement;
         }
       }
-      expect(granted, streamWindow);
+      check(granted).equals(streamWindow);
 
       writer.writeDataFrame(streamId, ascii.encode('end'), endStream: true);
       await body.asFuture<void>();
-      expect(received, hasLength(streamWindow + 3));
+      check(received).length.equals(streamWindow + 3);
 
       client.close();
       await client.closed;
@@ -587,19 +582,19 @@ void main() {
         final client = _testClient(maxIdleConnections: 1);
         final url = Uri.parse('https://localhost:${socket.port}/');
 
-        await expectLater(client.get(url), throwsA(isA<ClientException>()));
+        await check(client.get(url)).throws<ClientException>();
         // The dead connection must have left the pool, not stayed as its one
         // idle connection.
-        expect(client.connectionCount, 0);
+        check(client.connectionCount).equals(0);
 
-        await expectLater(client.get(url), throwsA(isA<ClientException>()));
+        await check(client.get(url)).throws<ClientException>();
         // A reset of one stream says nothing about the connection.
-        expect(client.connectionCount, 1);
+        check(client.connectionCount).equals(1);
 
         final response = await client.get(url);
-        expect(response.statusCode, 200);
-        expect(response.body, 'reused');
-        expect(serverConnections, hasLength(2));
+        check(response.statusCode).equals(200);
+        check(response.body).equals('reused');
+        check(serverConnections).length.equals(2);
 
         client.close();
         await client.closed;

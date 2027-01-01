@@ -9,7 +9,7 @@ topics:
   - protocols
 
 environment:
-  sdk: ^3.7.0
+  sdk: ^3.11.0
 
 dependencies:
   collection: ^1.19.0
@@ -19,6 +19,7 @@ dependencies:
 
 dev_dependencies:
   build_runner: ^2.4.15
+  checks: ^0.4.0
   dart_flutter_team_lints: ^3.5.1
   http_client_conformance_tests:
     path: ../http_client_conformance_tests/

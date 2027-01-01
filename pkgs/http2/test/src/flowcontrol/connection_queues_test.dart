@@ -2,6 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/async_utils/async_utils.dart';
 import 'package:http2/src/flowcontrol/connection_queues.dart';
 import 'package:http2/src/flowcontrol/queue_messages.dart';
@@ -10,7 +11,8 @@ import 'package:http2/src/flowcontrol/window_handler.dart';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/transport.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync1, greaterThan;
+import 'package:test/scaffolding.dart';
 
 import 'mocks.mocks.dart';
 
@@ -30,14 +32,14 @@ void main() {
 
       fw.bufferIndicator.markUnBuffered();
 
-      expect(queue.pendingMessages, 0);
+      check(queue.pendingMessages).equals(0);
 
       var headers = [Header.ascii('a', 'b')];
       var bytes = [1, 2, 3];
 
       // Send [HeadersMessage].
       queue.enqueueMessage(HeadersMessage(99, headers, false));
-      expect(queue.pendingMessages, 0);
+      check(queue.pendingMessages).equals(0);
       verify(fw.writeHeadersFrame(99, headers, endStream: false)).called(1);
       verify(fw.bufferIndicator).called(greaterThan(0));
       verifyNoMoreInteractions(fw);
@@ -49,7 +51,7 @@ void main() {
       windowMock.peerWindowSize = bytes.length;
       windowMock.positiveWindow.markUnBuffered();
       queue.enqueueMessage(DataMessage(99, bytes, false));
-      expect(queue.pendingMessages, 0);
+      check(queue.pendingMessages).equals(0);
       verify(windowMock.decreaseWindow(bytes.length)).called(1);
       verify(fw.writeDataFrame(99, bytes, endStream: false)).called(1);
       verifyNoMoreInteractions(windowMock);
@@ -69,7 +71,7 @@ void main() {
         windowMock.positiveWindow.markBuffered();
       });
       queue.enqueueMessage(DataMessage(99, bytes, true));
-      expect(queue.pendingMessages, 1);
+      check(queue.pendingMessages).equals(1);
       verify(windowMock.decreaseWindow(1)).called(1);
       verify(fw.bufferIndicator).called(greaterThan(0));
       verify(
@@ -96,11 +98,10 @@ void main() {
       queue.startClosing();
       queue.done.then(
         expectAsync1((_) {
-          expect(queue.pendingMessages, 0);
-          expect(
+          check(queue.pendingMessages).equals(0);
+          check(
             () => queue.enqueueMessage(DataMessage(99, bytes, true)),
-            throwsA(const TypeMatcher<StateError>()),
-          );
+          ).throws<StateError>();
         }),
       );
     });
@@ -114,7 +115,7 @@ void main() {
       when(windowMock.dataProcessed(any)).thenReturn(null);
 
       var queue = ConnectionMessageQueueIn(windowMock, (f) => f());
-      expect(queue.pendingMessages, 0);
+      check(queue.pendingMessages).equals(0);
 
       var streamWindowMock = MockIncomingWindowHandler();
       when(streamWindowMock.gotData(any)).thenReturn(null);
@@ -127,7 +128,7 @@ void main() {
 
       // Empty DATA frames without END_STREAM do not accumulate while paused.
       queue.processDataFrame(DataFrame(FrameHeader(0, 0, 0, STREAM_ID), 0, []));
-      expect(queue.pendingMessages, 0);
+      check(queue.pendingMessages).equals(0);
       clearInteractions(windowMock);
       clearInteractions(streamWindowMock);
       clearInteractions(streamQueueMock);
@@ -135,7 +136,7 @@ void main() {
       // Insert a [DataFrame] and let it be buffered.
       var header = FrameHeader(0, 0, 0, STREAM_ID);
       queue.processDataFrame(DataFrame(header, 0, bytes));
-      expect(queue.pendingMessages, 1);
+      check(queue.pendingMessages).equals(1);
       verify(windowMock.gotData(bytes.length)).called(1);
       verify(streamWindowMock.gotData(bytes.length)).called(1);
       verifyNoMoreInteractions(windowMock);
@@ -154,8 +155,8 @@ void main() {
       var capturedMessage =
           verify(streamQueueMock.enqueueMessage(captureAny)).captured.single
               as DataMessage;
-      expect(capturedMessage.streamId, STREAM_ID);
-      expect(capturedMessage.bytes, bytes);
+      check(capturedMessage.streamId).equals(STREAM_ID);
+      check(capturedMessage.bytes).deepEquals(bytes);
 
       verifyNoMoreInteractions(windowMock);
       verify(streamQueueMock.bufferIndicator).called(greaterThan(0));
@@ -176,7 +177,7 @@ void main() {
       // Insert a [DataFrame] and let it be buffered.
       var header = FrameHeader(0, 0, 0, STREAM_ID);
       queue.processIgnoredDataFrame(DataFrame(header, 0, bytes));
-      expect(queue.pendingMessages, 0);
+      check(queue.pendingMessages).equals(0);
       verifyInOrder([
         windowMock.gotData(bytes.length),
         windowMock.dataProcessed(bytes.length),

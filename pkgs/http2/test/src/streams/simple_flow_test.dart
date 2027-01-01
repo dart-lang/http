@@ -4,8 +4,10 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1;
+import 'package:test/scaffolding.dart';
 
 import 'helper.dart';
 
@@ -20,20 +22,15 @@ void main() {
 
       void Function(StreamMessage) headersTestFun(String type) {
         return expectAsync1((StreamMessage msg) {
-          expect(
-            msg,
-            isA<HeadersStreamMessage>()
-                .having(
-                  (m) => m.headers.first.name,
-                  'headers.first.name',
-                  expectedHeaders.first.name,
-                )
-                .having(
-                  (m) => m.headers.first.value,
-                  'headers.first.value',
-                  expectedHeaders.first.value,
-                ),
-          );
+          check(msg).isA<HeadersStreamMessage>()
+            ..has(
+              'headers.first.name',
+              (m) => m.headers.first.name,
+            ).deepEquals(expectedHeaders.first.name)
+            ..has(
+              'headers.first.value',
+              (m) => m.headers.first.value,
+            ).deepEquals(expectedHeaders.first.value);
         });
       }
 
@@ -45,25 +42,19 @@ void main() {
         return (StreamMessage msg) {
           if (expectHeader) {
             expectHeader = false;
-            expect(
-              msg,
-              isA<HeadersStreamMessage>()
-                  .having(
-                    (m) => m.headers.first.name,
-                    'headers.first.name',
-                    expectedHeaders.first.name,
-                  )
-                  .having(
-                    (m) => m.headers.first.value,
-                    'headers.first.value',
-                    expectedHeaders.first.value,
-                  ),
-            );
+            check(msg).isA<HeadersStreamMessage>()
+              ..has(
+                'headers.first.name',
+                (m) => m.headers.first.name,
+              ).deepEquals(expectedHeaders.first.name)
+              ..has(
+                'headers.first.value',
+                (m) => m.headers.first.value,
+              ).deepEquals(expectedHeaders.first.value);
           } else {
-            expect(msg, isA<DataStreamMessage>());
+            check(msg).isA<DataStreamMessage>();
             var bytes = (msg as DataStreamMessage).bytes;
-            expect(
-              bytes,
+            check(bytes).deepEquals(
               allBytes.sublist(
                 numBytesReceived,
                 numBytesReceived + bytes.length,

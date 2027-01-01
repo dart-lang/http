@@ -5,8 +5,10 @@
 import 'dart:async';
 import 'dart:convert' show utf8;
 
+import 'package:checks/checks.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1;
+import 'package:test/scaffolding.dart';
 
 import 'helper.dart';
 
@@ -20,16 +22,16 @@ void main() {
       allBytes.addAll(List.generate(42, (i) => 42));
 
       void testHeaders(List<Header> headers) {
-        expect(headers, hasLength(expectedHeaders.length));
+        check(headers).length.equals(expectedHeaders.length);
         for (var i = 0; i < headers.length; i++) {
-          expect(headers[i].name, expectedHeaders[i].name);
-          expect(headers[i].value, expectedHeaders[i].value);
+          check(headers[i].name).deepEquals(expectedHeaders[i].name);
+          check(headers[i].value).deepEquals(expectedHeaders[i].value);
         }
       }
 
       void Function(StreamMessage) headersTestFun() {
         return expectAsync1((StreamMessage msg) {
-          expect(msg, isA<HeadersStreamMessage>());
+          check(msg).isA<HeadersStreamMessage>();
           testHeaders((msg as HeadersStreamMessage).headers);
         });
       }
@@ -41,7 +43,7 @@ void main() {
 
         while (await iterator.moveNext()) {
           var msg = iterator.current;
-          expect(msg, isA<DataStreamMessage>());
+          check(msg).isA<DataStreamMessage>();
           all.addAll((msg as DataStreamMessage).bytes);
         }
 
@@ -83,11 +85,11 @@ void main() {
 
             var iterator = StreamIterator(push.stream.incomingMessages);
             var hasNext = await iterator.moveNext();
-            expect(hasNext, isTrue);
+            check(hasNext).isTrue;
             testHeaders((iterator.current as HeadersStreamMessage).headers);
 
             var msg = await readData(iterator);
-            expect(msg, 'pushing "hello world" :)');
+            check(msg).equals('pushing "hello world" :)');
           }),
         );
       }, settings: const ClientSettings(allowServerPushes: true));

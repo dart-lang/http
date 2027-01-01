@@ -6,12 +6,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/connection_preface.dart';
 import 'package:http2/src/frames/frames.dart';
 import 'package:http2/src/hpack/hpack.dart';
 import 'package:http2/src/settings/settings.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 /// The flow-control settings, checked frame by frame against a hand-driven
 /// peer: every behaviour here is a statement about what goes on the wire, not
@@ -128,13 +129,12 @@ class _RawPeer {
   }
 
   void send(int type, int flags, int stream, List<int> payload) {
-    final header =
-        ByteData(9)
-          ..setUint8(0, payload.length >> 16)
-          ..setUint16(1, payload.length & 0xffff)
-          ..setUint8(3, type)
-          ..setUint8(4, flags)
-          ..setUint32(5, stream);
+    final header = ByteData(9)
+      ..setUint8(0, payload.length >> 16)
+      ..setUint16(1, payload.length & 0xffff)
+      ..setUint8(3, type)
+      ..setUint8(4, flags)
+      ..setUint32(5, stream);
     _socket
       ..add(header.buffer.asUint8List())
       ..add(payload);
@@ -212,11 +212,10 @@ void main() {
       peer.sendSettings();
       await peer.barrier();
 
-      expect(
+      check(
         _settingsOf(peer.frames.first).keys,
-        isNot(contains(_settingMaxFrameSize)),
-      );
-      expect(peer.frames.where((f) => f.type == _windowUpdate), isEmpty);
+      ).not(.it()..contains(_settingMaxFrameSize));
+      check(peer.frames.where((f) => f.type == _windowUpdate)).isEmpty;
     },
   );
 
@@ -226,16 +225,13 @@ void main() {
     await peer.until(() => peer.frames.any((f) => f.type == _windowUpdate));
 
     final settings = peer.frames.first;
-    expect(settings.type, _settings);
-    expect(
-      _settingsOf(settings),
-      containsPair(_settingInitialWindowSize, 6 << 20),
-    );
-    expect(_settingsOf(settings), containsPair(_settingMaxFrameSize, 1 << 20));
+    check(settings.type).equals(_settings);
+    check(_settingsOf(settings))[_settingInitialWindowSize].equals(6 << 20);
+    check(_settingsOf(settings))[_settingMaxFrameSize].equals(1 << 20);
     final raise = peer.frames[1];
-    expect(raise.type, _windowUpdate);
-    expect(raise.stream, 0);
-    expect(_increment(raise), (16 << 20) - 65535);
+    check(raise.type).equals(_windowUpdate);
+    check(raise.stream).equals(0);
+    check(_increment(raise)).equals((16 << 20) - 65535);
   });
 
   test('before the SETTINGS are acknowledged, a stream takes one DATA frame '
@@ -255,7 +251,7 @@ void main() {
       if (m is DataStreamMessage) received += m.bytes.length;
     });
 
-    expect(received, 100000);
+    check(received).equals(100000);
   });
 
   test('the ACK of our SETTINGS never changes what we SEND on an open '
@@ -284,7 +280,7 @@ void main() {
     // set off.
     await peer.barrier();
     await peer.barrier();
-    expect(sent(), 65535);
+    check(sent()).equals(65535);
 
     // The peer grants the stream another default window: all of it must be
     // usable, so the ACK of our own smaller window did not shrink the send
@@ -293,7 +289,7 @@ void main() {
     await peer.until(() => sent() > 65535);
     await peer.barrier();
     await peer.barrier();
-    expect(sent(), 2 * 65535);
+    check(sent()).equals(2 * 65535);
   });
 
   test('with large windows, 4 MiB received costs one WINDOW_UPDATE, not two '
@@ -304,8 +300,9 @@ void main() {
       ..ackSettings();
     final stream = client.makeRequest(_get('/big'), endStream: true);
     await peer.until(() => peer.frames.any((f) => f.type == _headers));
-    final updatesBefore =
-        peer.frames.where((f) => f.type == _windowUpdate).length;
+    final updatesBefore = peer.frames
+        .where((f) => f.type == _windowUpdate)
+        .length;
     peer.sendOkHeaders(1);
     const frames = (4 << 20) ~/ 16384;
     for (var i = 0; i < frames; i++) {
@@ -323,16 +320,15 @@ void main() {
     });
     await peer.barrier();
 
-    expect(received, 4 << 20);
+    check(received).equals(4 << 20);
     // The stream's half window (3 MiB) was crossed once; the connection's
     // (8 MiB) never. Frame-by-frame acknowledgement sends 512 here.
-    final updates =
-        peer.frames
-            .where((f) => f.type == _windowUpdate)
-            .skip(updatesBefore)
-            .toList();
-    expect([for (final u in updates) u.stream], [1]);
-    expect(_increment(updates.single), greaterThanOrEqualTo(3 << 20));
+    final updates = peer.frames
+        .where((f) => f.type == _windowUpdate)
+        .skip(updatesBefore)
+        .toList();
+    check([for (final u in updates) u.stream]).deepEquals([1]);
+    check(_increment(updates.single)).isGreaterOrEqual(3 << 20);
   });
 
   test('settings outside the ranges of the protocol are refused before the '
@@ -345,14 +341,13 @@ void main() {
       const ClientSettings(connectionWindowSize: 1 << 31),
     ]) {
       final outgoing = StreamController<List<int>>();
-      expect(
+      check(
         () => ClientTransportConnection.viaStreams(
           const Stream<List<int>>.empty(),
           outgoing,
           settings: settings,
         ),
-        throwsArgumentError,
-      );
+      ).throws<ArgumentError>();
       unawaited(outgoing.close());
     }
   });
@@ -397,8 +392,8 @@ void main() {
       if (m is DataStreamMessage) received += m.bytes.length;
     });
 
-    expect(received, 65535);
-    expect(goaways, isEmpty);
+    check(received).equals(65535);
+    check(goaways).isEmpty;
     await server.terminate();
   });
 
@@ -435,7 +430,7 @@ void main() {
       0,
       (sum, f) => sum + _increment(f),
     );
-    expect(replenished, 49152);
+    check(replenished).equals(49152);
     await sub.cancel();
   });
 
@@ -456,10 +451,9 @@ void main() {
       () => peer.frames.any((f) => f.type == _headers && f.stream == id),
     );
 
-    final updatesBefore =
-        peer.frames
-            .where((f) => f.type == _windowUpdate && f.stream == 0)
-            .length;
+    final updatesBefore = peer.frames
+        .where((f) => f.type == _windowUpdate && f.stream == 0)
+        .length;
     peer
       ..sendOkHeaders(id)
       ..send(_data, _flagEndStream, id, Uint8List(16384));
@@ -476,6 +470,6 @@ void main() {
     // Whatever the cancel set off has run once the client answers a PING sent
     // after the WINDOW_UPDATE was seen.
     await peer.barrier();
-    expect(client.isOpen, isTrue);
+    check(client.isOpen).isTrue;
   });
 }

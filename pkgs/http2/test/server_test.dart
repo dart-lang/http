@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:checks/checks.dart';
 import 'package:http2/src/connection.dart' show Connection;
 import 'package:http2/src/connection_preface.dart';
 import 'package:http2/src/frames/frames.dart';
@@ -13,7 +14,7 @@ import 'package:http2/src/settings/settings.dart';
 import 'package:http2/src/streams/stream_handler.dart' show StreamHandler;
 import 'package:http2/src/sync_errors.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('server-tests', () {
@@ -25,21 +26,21 @@ void main() {
         Future<Frame> Function() nextFrame,
       ) async {
         Future serverFun() async {
-          expect(await server.incomingStreams.toList(), isEmpty);
+          check(await server.incomingStreams.toList()).isEmpty;
           await server.finish();
         }
 
         Future clientFun() async {
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
 
           // Tell the server to finish.
           clientWriter.writeGoawayFrame(3, ErrorCode.NO_ERROR, []);
 
           // Make sure the server ended the connection.
-          expect(await clientReader.moveNext(), false);
+          check(await clientReader.moveNext()).isFalse;
         }
 
         await Future.wait([serverFun(), clientFun()]);
@@ -59,28 +60,22 @@ void main() {
             setting.identifier: setting.value,
         };
 
-        expect(
+        check(
           settings[Setting.SETTINGS_MAX_CONCURRENT_STREAMS],
-          defaultMaxConcurrentStreams,
-        );
-        expect(
+        ).equals(defaultMaxConcurrentStreams);
+        check(
           settings[Setting.SETTINGS_MAX_HEADER_LIST_SIZE],
-          defaultMaxInboundHeaderListSize,
-        );
+        ).equals(defaultMaxInboundHeaderListSize);
 
         clientWriter.writeSettingsAckFrame();
         clientWriter.writeSettingsFrame([]);
-        expect(await nextFrame(), isA<SettingsFrame>());
+        check(await nextFrame()).isA<SettingsFrame>();
         final termination = server.terminate();
-        expect(
-          await nextFrame(),
-          isA<GoawayFrame>().having(
-            (f) => f.errorCode,
-            'errorCode',
-            ErrorCode.NO_ERROR,
-          ),
-        );
-        expect(await clientReader.moveNext(), isFalse);
+        check(await nextFrame())
+            .isA<GoawayFrame>()
+            .has('errorCode', (f) => f.errorCode)
+            .equals(ErrorCode.NO_ERROR);
+        check(await clientReader.moveNext()).isFalse;
         await termination;
       });
 
@@ -97,63 +92,51 @@ void main() {
 
           Future serverFun() async {
             final streams = StreamIterator(server.incomingStreams);
-            expect(await streams.moveNext(), isTrue);
+            check(await streams.moveNext()).isTrue;
             final first = streams.current;
-            expect(first.id, 1);
-            expect(await streams.moveNext(), isTrue);
-            expect(streams.current.id, 3);
+            check(first.id).equals(1);
+            check(await streams.moveNext()).isTrue;
+            check(streams.current.id).equals(3);
             acceptedTwo.complete();
 
             await refusalObserved.future;
             first.terminate();
 
-            expect(await streams.moveNext(), isTrue);
-            expect(streams.current.id, 7);
+            check(await streams.moveNext()).isTrue;
+            check(streams.current.id).equals(7);
             await server.terminate();
           }
 
           Future clientFun() async {
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             // Deliberately withhold the ACK for the server's advertised
             // limits. Local admission must not depend on peer compliance.
             clientWriter.writeSettingsFrame([]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             clientWriter.writeHeadersFrame(1, [Header.ascii('a', 'b')]);
             clientWriter.writeHeadersFrame(3, [Header.ascii('a', 'b')]);
             await acceptedTwo.future;
 
             clientWriter.writeHeadersFrame(5, [Header.ascii('a', 'b')]);
-            expect(
-              await nextFrame(),
-              isA<RstStreamFrame>()
-                  .having((f) => f.header.streamId, 'header.streamId', 5)
-                  .having(
-                    (f) => f.errorCode,
-                    'errorCode',
-                    ErrorCode.REFUSED_STREAM,
-                  ),
-            );
+            check(await nextFrame()).isA<RstStreamFrame>()
+              ..has('header.streamId', (f) => f.header.streamId).equals(5)
+              ..has(
+                'errorCode',
+                (f) => f.errorCode,
+              ).equals(ErrorCode.REFUSED_STREAM);
             refusalObserved.complete();
 
-            expect(
-              await nextFrame(),
-              isA<RstStreamFrame>().having(
-                (f) => f.header.streamId,
-                'header.streamId',
-                1,
-              ),
-            );
+            check(await nextFrame())
+                .isA<RstStreamFrame>()
+                .has('header.streamId', (f) => f.header.streamId)
+                .equals(1);
             clientWriter.writeHeadersFrame(7, [Header.ascii('a', 'b')]);
-            expect(
-              await nextFrame(),
-              isA<GoawayFrame>().having(
-                (f) => f.errorCode,
-                'errorCode',
-                ErrorCode.NO_ERROR,
-              ),
-            );
-            expect(await clientReader.moveNext(), isFalse);
+            check(await nextFrame())
+                .isA<GoawayFrame>()
+                .has('errorCode', (f) => f.errorCode)
+                .equals(ErrorCode.NO_ERROR);
+            check(await clientReader.moveNext()).isFalse;
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -174,46 +157,37 @@ void main() {
         ) async {
           Future serverFun() async {
             final streams = StreamIterator(server.incomingStreams);
-            expect(await streams.moveNext(), isTrue);
-            expect(streams.current.id, 1);
-            expect(await streams.moveNext(), isFalse);
+            check(await streams.moveNext()).isTrue;
+            check(streams.current.id).equals(1);
+            check(await streams.moveNext()).isFalse;
           }
 
           Future clientFun() async {
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             clientWriter.writeSettingsAckFrame();
             clientWriter.writeSettingsFrame([]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             clientWriter.writeHeadersFrame(1, [Header.ascii('a', 'b')]);
             for (final streamId in [3, 5, 7]) {
               clientWriter.writeHeadersFrame(streamId, [
                 Header.ascii('a', 'b'),
               ]);
-              expect(
-                await nextFrame(),
-                isA<RstStreamFrame>()
-                    .having(
-                      (f) => f.header.streamId,
-                      'header.streamId',
-                      streamId,
-                    )
-                    .having(
-                      (f) => f.errorCode,
-                      'errorCode',
-                      ErrorCode.REFUSED_STREAM,
-                    ),
-              );
+              check(await nextFrame()).isA<RstStreamFrame>()
+                ..has(
+                  'header.streamId',
+                  (f) => f.header.streamId,
+                ).equals(streamId)
+                ..has(
+                  'errorCode',
+                  (f) => f.errorCode,
+                ).equals(ErrorCode.REFUSED_STREAM);
             }
-            expect(
-              await nextFrame(),
-              isA<GoawayFrame>().having(
-                (f) => f.errorCode,
-                'errorCode',
-                ErrorCode.ENHANCE_YOUR_CALM,
-              ),
-            );
-            expect(await clientReader.moveNext(), isFalse);
+            check(await nextFrame())
+                .isA<GoawayFrame>()
+                .has('errorCode', (f) => f.errorCode)
+                .equals(ErrorCode.ENHANCE_YOUR_CALM);
+            check(await clientReader.moveNext()).isFalse;
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -234,29 +208,28 @@ void main() {
         ) async {
           Future serverFun() async {
             final streams = StreamIterator(server.incomingStreams);
-            expect(await streams.moveNext(), isTrue);
-            expect(streams.current.id, 1);
-            expect(await streams.moveNext(), isFalse);
+            check(await streams.moveNext()).isTrue;
+            check(streams.current.id).equals(1);
+            check(await streams.moveNext()).isFalse;
           }
 
           Future expectRefused(int streamId) async {
             clientWriter.writeHeadersFrame(streamId, [Header.ascii('a', 'b')]);
-            expect(
-              await nextFrame(),
-              isA<RstStreamFrame>()
-                  .having((f) => f.header.streamId, 'header.streamId', streamId)
-                  .having(
-                    (f) => f.errorCode,
-                    'errorCode',
-                    ErrorCode.REFUSED_STREAM,
-                  ),
-            );
+            check(await nextFrame()).isA<RstStreamFrame>()
+              ..has(
+                'header.streamId',
+                (f) => f.header.streamId,
+              ).equals(streamId)
+              ..has(
+                'errorCode',
+                (f) => f.errorCode,
+              ).equals(ErrorCode.REFUSED_STREAM);
           }
 
           Future clientFun() async {
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             clientWriter.writeSettingsFrame([]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             clientWriter.writeHeadersFrame(1, [Header.ascii('a', 'b')]);
             for (final streamId in [3, 5, 7]) {
@@ -267,15 +240,11 @@ void main() {
             for (final streamId in [9, 11, 13]) {
               await expectRefused(streamId);
             }
-            expect(
-              await nextFrame(),
-              isA<GoawayFrame>().having(
-                (f) => f.errorCode,
-                'errorCode',
-                ErrorCode.ENHANCE_YOUR_CALM,
-              ),
-            );
-            expect(await clientReader.moveNext(), isFalse);
+            check(await nextFrame())
+                .isA<GoawayFrame>()
+                .has('errorCode', (f) => f.errorCode)
+                .equals(ErrorCode.ENHANCE_YOUR_CALM);
+            check(await clientReader.moveNext()).isFalse;
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -296,32 +265,28 @@ void main() {
         ) async {
           Future serverFun() async {
             final streams = StreamIterator(server.incomingStreams);
-            expect(await streams.moveNext(), isTrue);
-            expect(streams.current.id, 3);
+            check(await streams.moveNext()).isTrue;
+            check(streams.current.id).equals(3);
             await server.terminate();
           }
 
           Future clientFun() async {
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             clientWriter.writeSettingsAckFrame();
             clientWriter.writeSettingsFrame([]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             clientWriter.writeHeadersFrame(1, [Header.ascii('a', 'x' * 40)]);
-            expect(
-              await nextFrame(),
-              isA<RstStreamFrame>()
-                  .having((f) => f.header.streamId, 'header.streamId', 1)
-                  .having(
-                    (f) => f.errorCode,
-                    'errorCode',
-                    ErrorCode.ENHANCE_YOUR_CALM,
-                  ),
-            );
+            check(await nextFrame()).isA<RstStreamFrame>()
+              ..has('header.streamId', (f) => f.header.streamId).equals(1)
+              ..has(
+                'errorCode',
+                (f) => f.errorCode,
+              ).equals(ErrorCode.ENHANCE_YOUR_CALM);
 
             clientWriter.writeHeadersFrame(3, [Header.ascii('a', 'b')]);
-            expect(await nextFrame(), isA<GoawayFrame>());
-            expect(await clientReader.moveNext(), isFalse);
+            check(await nextFrame()).isA<GoawayFrame>();
+            check(await clientReader.moveNext()).isFalse;
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -337,24 +302,21 @@ void main() {
       ) async {
         Future serverFun() async {
           final streams = StreamIterator(server.incomingStreams);
-          expect(await streams.moveNext(), isTrue);
+          check(await streams.moveNext()).isTrue;
           final messages = StreamIterator(streams.current.incomingMessages);
-          expect(await messages.moveNext(), isTrue);
+          check(await messages.moveNext()).isTrue;
           final initial = messages.current as HeadersStreamMessage;
-          expect(initial.headers, hasLength(1));
-          expect(initial.headers.single.value, ascii.encode('b'));
-          await expectLater(
-            messages.moveNext(),
-            throwsA(isA<StreamException>()),
-          );
+          check(initial.headers).length.equals(1);
+          check(initial.headers.single.value).deepEquals(ascii.encode('b'));
+          await check(messages.moveNext()).throws<StreamException>();
           await server.terminate();
         }
 
         Future clientFun() async {
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
 
           clientWriter.writeHeadersFrame(1, [
             Header.ascii('a', 'b'),
@@ -362,18 +324,14 @@ void main() {
           clientWriter.writeHeadersFrame(1, [
             Header.ascii('trailer', 'x' * 40),
           ]);
-          expect(
-            await nextFrame(),
-            isA<RstStreamFrame>()
-                .having((f) => f.header.streamId, 'header.streamId', 1)
-                .having(
-                  (f) => f.errorCode,
-                  'errorCode',
-                  ErrorCode.ENHANCE_YOUR_CALM,
-                ),
-          );
-          expect(await nextFrame(), isA<GoawayFrame>());
-          expect(await clientReader.moveNext(), isFalse);
+          check(await nextFrame()).isA<RstStreamFrame>()
+            ..has('header.streamId', (f) => f.header.streamId).equals(1)
+            ..has(
+              'errorCode',
+              (f) => f.errorCode,
+            ).equals(ErrorCode.ENHANCE_YOUR_CALM);
+          check(await nextFrame()).isA<GoawayFrame>();
+          check(await clientReader.moveNext()).isFalse;
         }
 
         await Future.wait([serverFun(), clientFun()]);
@@ -389,8 +347,8 @@ void main() {
 
         streams.writeConnectionPreface();
 
-        expect(await clientReader.moveNext(), isTrue);
-        expect(clientReader.current, isA<SettingsFrame>());
+        check(await clientReader.moveNext()).isTrue;
+        check(clientReader.current).isA<SettingsFrame>();
         streams.writeRawFrame(
           type: FrameType.SETTINGS,
           flags: SettingsFrame.FLAG_ACK,
@@ -403,8 +361,8 @@ void main() {
           streamId: 0,
           payload: const [],
         );
-        expect(await clientReader.moveNext(), isTrue);
-        expect(clientReader.current, isA<SettingsFrame>());
+        check(await clientReader.moveNext()).isTrue;
+        check(clientReader.current).isA<SettingsFrame>();
 
         streams.writeRawFrame(
           type: FrameType.HEADERS,
@@ -413,17 +371,13 @@ void main() {
           payload: [0x84, 0x84, 0x84],
         );
 
-        expect(await clientReader.moveNext(), isTrue);
-        expect(
-          clientReader.current,
-          isA<GoawayFrame>().having(
-            (f) => f.errorCode,
-            'errorCode',
-            ErrorCode.ENHANCE_YOUR_CALM,
-          ),
-        );
-        expect(await clientReader.moveNext(), isFalse);
-        expect(await incoming, isEmpty);
+        check(await clientReader.moveNext()).isTrue;
+        check(clientReader.current)
+            .isA<GoawayFrame>()
+            .has('errorCode', (f) => f.errorCode)
+            .equals(ErrorCode.ENHANCE_YOUR_CALM);
+        check(await clientReader.moveNext()).isFalse;
+        check(await incoming).isEmpty;
       });
 
       test('terminates an incomplete field block after the timeout', () async {
@@ -438,8 +392,8 @@ void main() {
 
         streams.writeConnectionPreface();
 
-        expect(await clientReader.moveNext(), isTrue);
-        expect(clientReader.current, isA<SettingsFrame>());
+        check(await clientReader.moveNext()).isTrue;
+        check(clientReader.current).isA<SettingsFrame>();
         streams.writeRawFrame(
           type: FrameType.SETTINGS,
           flags: SettingsFrame.FLAG_ACK,
@@ -452,8 +406,8 @@ void main() {
           streamId: 0,
           payload: const [],
         );
-        expect(await clientReader.moveNext(), isTrue);
-        expect(clientReader.current, isA<SettingsFrame>());
+        check(await clientReader.moveNext()).isTrue;
+        check(clientReader.current).isA<SettingsFrame>();
 
         streams.writeRawFrame(
           type: FrameType.HEADERS,
@@ -462,17 +416,13 @@ void main() {
           payload: [0x84],
         );
 
-        expect(await clientReader.moveNext(), isTrue);
-        expect(
-          clientReader.current,
-          isA<GoawayFrame>().having(
-            (f) => f.errorCode,
-            'errorCode',
-            ErrorCode.ENHANCE_YOUR_CALM,
-          ),
-        );
-        expect(await clientReader.moveNext(), isFalse);
-        expect(await incoming, isEmpty);
+        check(await clientReader.moveNext()).isTrue;
+        check(clientReader.current)
+            .isA<GoawayFrame>()
+            .has('errorCode', (f) => f.errorCode)
+            .equals(ErrorCode.ENHANCE_YOUR_CALM);
+        check(await clientReader.moveNext()).isFalse;
+        check(await incoming).isEmpty;
       });
 
       test(
@@ -489,8 +439,8 @@ void main() {
 
           streams.writeConnectionPreface();
 
-          expect(await clientReader.moveNext(), isTrue);
-          expect(clientReader.current, isA<SettingsFrame>());
+          check(await clientReader.moveNext()).isTrue;
+          check(clientReader.current).isA<SettingsFrame>();
           streams.writeRawFrame(
             type: FrameType.SETTINGS,
             flags: SettingsFrame.FLAG_ACK,
@@ -503,8 +453,8 @@ void main() {
             streamId: 0,
             payload: const [],
           );
-          expect(await clientReader.moveNext(), isTrue);
-          expect(clientReader.current, isA<SettingsFrame>());
+          check(await clientReader.moveNext()).isTrue;
+          check(clientReader.current).isA<SettingsFrame>();
 
           streams.writeRawFrameHeader(
             length: 16,
@@ -513,17 +463,13 @@ void main() {
             streamId: 1,
           );
 
-          expect(await clientReader.moveNext(), isTrue);
-          expect(
-            clientReader.current,
-            isA<GoawayFrame>().having(
-              (f) => f.errorCode,
-              'errorCode',
-              ErrorCode.ENHANCE_YOUR_CALM,
-            ),
-          );
-          expect(await clientReader.moveNext(), isFalse);
-          expect(await incoming, isEmpty);
+          check(await clientReader.moveNext()).isTrue;
+          check(clientReader.current)
+              .isA<GoawayFrame>()
+              .has('errorCode', (f) => f.errorCode)
+              .equals(ErrorCode.ENHANCE_YOUR_CALM);
+          check(await clientReader.moveNext()).isFalse;
+          check(await incoming).isEmpty;
         },
       );
 
@@ -547,12 +493,10 @@ void main() {
               }
             },
           );
-          expect(queued, hasLength(FrameWriter.maxQueuedReplyFrames));
-          expect(
-            queued,
-            everyElement(
-              isA<PingFrame>().having((f) => f.hasAckFlag, 'hasAckFlag', true),
-            ),
+          check(queued).length.equals(FrameWriter.maxQueuedReplyFrames);
+          check(queued).every(
+            .it()
+              ..isA<PingFrame>().has('hasAckFlag', (f) => f.hasAckFlag).isTrue,
           );
         },
       );
@@ -577,16 +521,12 @@ void main() {
               }
             },
           );
-          expect(queued, hasLength(FrameWriter.maxQueuedReplyFrames));
-          expect(
-            queued,
-            everyElement(
-              isA<SettingsFrame>().having(
-                (f) => f.hasAckFlag,
-                'hasAckFlag',
-                true,
-              ),
-            ),
+          check(queued).length.equals(FrameWriter.maxQueuedReplyFrames);
+          check(queued).every(
+            .it()
+              ..isA<SettingsFrame>()
+                  .has('hasAckFlag', (f) => f.hasAckFlag)
+                  .isTrue,
           );
         },
       );
@@ -619,17 +559,15 @@ void main() {
               }
             },
           );
-          expect(queued, hasLength(FrameWriter.maxQueuedReplyFrames));
-          expect(
-            queued,
-            everyElement(
-              isA<RstStreamFrame>()
-                  .having((f) => f.header.streamId, 'header.streamId', 3)
-                  .having(
-                    (f) => f.errorCode,
-                    'errorCode',
-                    ErrorCode.STREAM_CLOSED,
-                  ),
+          check(queued).length.equals(FrameWriter.maxQueuedReplyFrames);
+          check(queued).every(
+            .it()..isA<RstStreamFrame>(
+              .it()
+                ..has('header.streamId', (f) => f.header.streamId).equals(3)
+                ..has(
+                  'errorCode',
+                  (f) => f.errorCode,
+                ).equals(ErrorCode.STREAM_CLOSED),
             ),
           );
         },
@@ -656,10 +594,10 @@ void main() {
           }
 
           Future clientFun() async {
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             clientWriter.writeSettingsAckFrame();
             clientWriter.writeSettingsFrame([]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             for (var i = 0; i < resets; i++) {
               final streamId = 2 * i + 1;
@@ -669,15 +607,11 @@ void main() {
                 ], endStream: false)
                 ..writeRstStreamFrame(streamId, ErrorCode.CANCEL);
             }
-            expect(
-              await nextFrame(),
-              isA<GoawayFrame>().having(
-                (f) => f.errorCode,
-                'errorCode',
-                ErrorCode.ENHANCE_YOUR_CALM,
-              ),
-            );
-            expect(await clientReader.moveNext(), isFalse);
+            check(await nextFrame())
+                .isA<GoawayFrame>()
+                .has('errorCode', (f) => f.errorCode)
+                .equals(ErrorCode.ENHANCE_YOUR_CALM);
+            check(await clientReader.moveNext()).isFalse;
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -706,10 +640,10 @@ void main() {
           }
 
           Future clientFun() async {
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             clientWriter.writeSettingsAckFrame();
             clientWriter.writeSettingsFrame([]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             // Open each stream half-closed (END_STREAM) and then send a DATA
             // frame on it: a stream error of type STREAM_CLOSED (RFC 9113
@@ -728,28 +662,22 @@ void main() {
               if (reply is GoawayFrame) {
                 terminal = reply;
               } else {
-                expect(
-                  reply,
-                  isA<RstStreamFrame>().having(
-                    (f) => f.errorCode,
-                    'errorCode',
-                    ErrorCode.STREAM_CLOSED,
-                  ),
-                );
+                check(reply)
+                    .isA<RstStreamFrame>()
+                    .has('errorCode', (f) => f.errorCode)
+                    .equals(ErrorCode.STREAM_CLOSED);
               }
             }
             terminal ??= await nextFrame();
-            expect(
-              terminal,
-              isA<GoawayFrame>().having(
-                (f) => f.errorCode,
-                'errorCode',
-                ErrorCode.ENHANCE_YOUR_CALM,
-              ),
-            );
-            expect(await clientReader.moveNext(), isFalse);
-            expect(terminatedErrorCodes, isNotEmpty);
-            expect(terminatedErrorCodes, everyElement(ErrorCode.STREAM_CLOSED));
+            check(terminal)
+                .isA<GoawayFrame>()
+                .has('errorCode', (f) => f.errorCode)
+                .equals(ErrorCode.ENHANCE_YOUR_CALM);
+            check(await clientReader.moveNext()).isFalse;
+            check(terminatedErrorCodes).isNotEmpty;
+            check(
+              terminatedErrorCodes,
+            ).every(.it()..equals(ErrorCode.STREAM_CLOSED));
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -775,7 +703,7 @@ void main() {
 
           Future clientFun() async {
             try {
-              expect(await nextFrame(), isA<SettingsFrame>());
+              check(await nextFrame()).isA<SettingsFrame>();
               clientWriter.writeSettingsAckFrame();
               // Zero initial window: the server can send HEADERS, but its
               // END_STREAM DATA stays queued, so the streams remain half-closed
@@ -784,20 +712,16 @@ void main() {
               clientWriter.writeSettingsFrame([
                 Setting(Setting.SETTINGS_INITIAL_WINDOW_SIZE, 0),
               ]);
-              expect(await nextFrame(), isA<SettingsFrame>());
+              check(await nextFrame()).isA<SettingsFrame>();
 
               for (final streamId in [1, 3]) {
                 clientWriter.writeHeadersFrame(streamId, [
                   Header.ascii('a', 'b'),
                 ], endStream: true);
-                expect(
-                  await nextFrame(),
-                  isA<HeadersFrame>().having(
-                    (f) => f.header.streamId,
-                    'header.streamId',
-                    streamId,
-                  ),
-                );
+                check(await nextFrame())
+                    .isA<HeadersFrame>()
+                    .has('header.streamId', (f) => f.header.streamId)
+                    .equals(streamId);
               }
 
               // Stream 5 exceeds concurrentStreamLimit (2) because streams 1
@@ -805,42 +729,27 @@ void main() {
               clientWriter.writeHeadersFrame(5, [
                 Header.ascii('a', 'b'),
               ], endStream: true);
-              expect(
-                await nextFrame(),
-                isA<RstStreamFrame>()
-                    .having((f) => f.header.streamId, 'header.streamId', 5)
-                    .having(
-                      (f) => f.errorCode,
-                      'errorCode',
-                      ErrorCode.REFUSED_STREAM,
-                    ),
-              );
+              check(await nextFrame()).isA<RstStreamFrame>()
+                ..has('header.streamId', (f) => f.header.streamId).equals(5)
+                ..has(
+                  'errorCode',
+                  (f) => f.errorCode,
+                ).equals(ErrorCode.REFUSED_STREAM);
 
               // Granting window credit to stream 1 lets its END_STREAM DATA go
               // out, freeing a slot for stream 7.
               clientWriter.writeWindowUpdate(5, streamId: 1);
-              expect(
-                await nextFrame(),
-                isA<DataFrame>()
-                    .having((f) => f.header.streamId, 'header.streamId', 1)
-                    .having(
-                      (f) => f.hasEndStreamFlag,
-                      'hasEndStreamFlag',
-                      isTrue,
-                    ),
-              );
+              check(await nextFrame()).isA<DataFrame>()
+                ..has('header.streamId', (f) => f.header.streamId).equals(1)
+                ..has('hasEndStreamFlag', (f) => f.hasEndStreamFlag).isTrue;
 
               clientWriter.writeHeadersFrame(7, [
                 Header.ascii('a', 'b'),
               ], endStream: true);
-              expect(
-                await nextFrame(),
-                isA<HeadersFrame>().having(
-                  (f) => f.header.streamId,
-                  'header.streamId',
-                  7,
-                ),
-              );
+              check(await nextFrame())
+                  .isA<HeadersFrame>()
+                  .has('header.streamId', (f) => f.header.streamId)
+                  .equals(7);
             } finally {
               unawaited(server.terminate());
             }
@@ -865,7 +774,7 @@ void main() {
           Future serverFun() async {
             try {
               final streams = StreamIterator(server.incomingStreams);
-              expect(await streams.moveNext(), isTrue);
+              check(await streams.moveNext()).isTrue;
               final stream = streams.current;
               await stream.incomingMessages.drain<void>();
               stream
@@ -884,46 +793,35 @@ void main() {
           }
 
           Future clientFun() async {
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             clientWriter.writeSettingsAckFrame();
             clientWriter.writeSettingsFrame([
               Setting(Setting.SETTINGS_INITIAL_WINDOW_SIZE, 5),
             ]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             clientWriter.writeHeadersFrame(1, [
               Header.ascii('a', 'b'),
             ], endStream: true);
-            expect(await nextFrame(), isA<HeadersFrame>());
-            expect(await nextFrame(), isA<DataFrame>());
+            check(await nextFrame()).isA<HeadersFrame>();
+            check(await nextFrame()).isA<DataFrame>();
 
             // Lowering SETTINGS_INITIAL_WINDOW_SIZE to 0 makes stream 1's send
             // window -5 (RFC 9113 section 6.9.2).
             clientWriter.writeSettingsFrame([
               Setting(Setting.SETTINGS_INITIAL_WINDOW_SIZE, 0),
             ]);
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             shrunkWindow.complete();
 
-            expect(
-              await nextFrame(),
-              isA<DataFrame>()
-                  .having((f) => f.bytes, 'bytes', isEmpty)
-                  .having(
-                    (f) => f.hasEndStreamFlag,
-                    'hasEndStreamFlag',
-                    isTrue,
-                  ),
-            );
-            expect(
-              await nextFrame(),
-              isA<GoawayFrame>().having(
-                (f) => f.errorCode,
-                'errorCode',
-                ErrorCode.NO_ERROR,
-              ),
-            );
-            expect(await clientReader.moveNext(), isFalse);
+            check(await nextFrame()).isA<DataFrame>()
+              ..has('bytes', (f) => f.bytes).isEmpty
+              ..has('hasEndStreamFlag', (f) => f.hasEndStreamFlag).isTrue;
+            check(await nextFrame())
+                .isA<GoawayFrame>()
+                .has('errorCode', (f) => f.errorCode)
+                .equals(ErrorCode.NO_ERROR);
+            check(await clientReader.moveNext()).isFalse;
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -940,16 +838,16 @@ void main() {
           Future<Frame> Function() nextFrame,
         ) async {
           final sub = server.incomingStreams.listen((_) {});
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
 
           // Ignored DATA on non-existent stream 3 is replenished, so the
           // connection window stays 65535 - it must not grow to 65535 + 10000.
           clientWriter.writeDataFrame(3, List<int>.filled(10000, 0));
-          expect(await nextFrame(), isA<WindowUpdateFrame>());
-          expect(await nextFrame(), isA<RstStreamFrame>());
+          check(await nextFrame()).isA<WindowUpdateFrame>();
+          check(await nextFrame()).isA<RstStreamFrame>();
 
           // Open stream 1 without reading its incomingMessages, then send
           // 65536 bytes (> 65535 connection window) across frames.
@@ -964,14 +862,10 @@ void main() {
           // Only reached if the server inflated its receive window above 65535.
           unawaited(server.terminate());
 
-          expect(
-            await frameFuture,
-            isA<GoawayFrame>().having(
-              (f) => f.errorCode,
-              'errorCode',
-              ErrorCode.FLOW_CONTROL_ERROR,
-            ),
-          );
+          check(await frameFuture)
+              .isA<GoawayFrame>()
+              .has('errorCode', (f) => f.errorCode)
+              .equals(ErrorCode.FLOW_CONTROL_ERROR);
           await sub.cancel();
         },
       );
@@ -986,12 +880,12 @@ void main() {
         final clientReader = streams.clientConnectionFrameReader;
 
         Future<Frame> nextFrame() async {
-          expect(await clientReader.moveNext(), isTrue);
+          check(await clientReader.moveNext()).isTrue;
           return clientReader.current;
         }
 
         streams.writeConnectionPreface();
-        expect(await nextFrame(), isA<SettingsFrame>());
+        check(await nextFrame()).isA<SettingsFrame>();
         streams.writeRawFrame(
           type: FrameType.SETTINGS,
           flags: SettingsFrame.FLAG_ACK,
@@ -1004,7 +898,7 @@ void main() {
           streamId: 0,
           payload: const [],
         );
-        expect(await nextFrame(), isA<SettingsFrame>());
+        check(await nextFrame()).isA<SettingsFrame>();
 
         // Open stream 1 without reading its incomingMessages, then send a
         // padded 0-data DATA frame whose 1-byte Pad Length + 100 pad bytes
@@ -1026,14 +920,10 @@ void main() {
         await pumpEventQueue();
         unawaited(server.terminate());
 
-        expect(
-          await frameFuture,
-          isA<GoawayFrame>().having(
-            (f) => f.errorCode,
-            'errorCode',
-            ErrorCode.FLOW_CONTROL_ERROR,
-          ),
-        );
+        check(await frameFuture)
+            .isA<GoawayFrame>()
+            .has('errorCode', (f) => f.errorCode)
+            .equals(ErrorCode.FLOW_CONTROL_ERROR);
         await sub.cancel();
       });
 
@@ -1044,10 +934,10 @@ void main() {
         Future<Frame> Function() nextFrame,
       ) async {
         final sub = server.incomingStreams.listen((_) {});
-        expect(await nextFrame(), isA<SettingsFrame>());
+        check(await nextFrame()).isA<SettingsFrame>();
         clientWriter.writeSettingsAckFrame();
         clientWriter.writeSettingsFrame([]);
-        expect(await nextFrame(), isA<SettingsFrame>());
+        check(await nextFrame()).isA<SettingsFrame>();
 
         // CVE-2020-11080: a single SETTINGS frame carrying more than
         // maxSettingsPerFrame entries is rejected with ENHANCE_YOUR_CALM.
@@ -1057,14 +947,10 @@ void main() {
             Setting(Setting.SETTINGS_INITIAL_WINDOW_SIZE, 65535),
           ),
         );
-        expect(
-          await nextFrame(),
-          isA<GoawayFrame>().having(
-            (f) => f.errorCode,
-            'errorCode',
-            ErrorCode.ENHANCE_YOUR_CALM,
-          ),
-        );
+        check(await nextFrame())
+            .isA<GoawayFrame>()
+            .has('errorCode', (f) => f.errorCode)
+            .equals(ErrorCode.ENHANCE_YOUR_CALM);
         await sub.cancel();
       });
 
@@ -1078,10 +964,10 @@ void main() {
         ) async {
           const floodFrames = 2 * Connection.maxControlFrameBurst;
           final sub = server.incomingStreams.listen((_) {});
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
 
           // CVE-2019-9512: send non-ACK PING frames while draining every PING
           // ACK so maxQueuedReplyFrames is never reached.
@@ -1092,28 +978,19 @@ void main() {
             if (reply is GoawayFrame) {
               terminal = reply;
             } else {
-              expect(
+              check(
                 reply,
-                isA<PingFrame>().having(
-                  (f) => f.hasAckFlag,
-                  'hasAckFlag',
-                  true,
-                ),
-              );
+              ).isA<PingFrame>().has('hasAckFlag', (f) => f.hasAckFlag).isTrue;
             }
           }
           if (terminal == null) {
             unawaited(server.terminate());
             terminal = await nextFrame();
           }
-          expect(
-            terminal,
-            isA<GoawayFrame>().having(
-              (f) => f.errorCode,
-              'errorCode',
-              ErrorCode.ENHANCE_YOUR_CALM,
-            ),
-          );
+          check(terminal)
+              .isA<GoawayFrame>()
+              .has('errorCode', (f) => f.errorCode)
+              .equals(ErrorCode.ENHANCE_YOUR_CALM);
           await sub.cancel();
         },
       );
@@ -1128,10 +1005,10 @@ void main() {
           Future<Frame> Function() nextFrame,
         ) async {
           final sub = server.incomingStreams.listen((_) {});
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
 
           clientWriter
             ..writeHeadersFrame(1, [Header.ascii('a', 'b')], endStream: false)
@@ -1143,32 +1020,24 @@ void main() {
           clientWriter
             ..writeWindowUpdate(0, streamId: 1)
             ..writePingFrame(1);
-          expect(
-            await nextFrame(),
-            isA<RstStreamFrame>()
-                .having((f) => f.header.streamId, 'header.streamId', 1)
-                .having(
-                  (f) => f.errorCode,
-                  'errorCode',
-                  ErrorCode.PROTOCOL_ERROR,
-                ),
-          );
-          expect(await nextFrame(), isA<PingFrame>());
+          check(await nextFrame()).isA<RstStreamFrame>()
+            ..has('header.streamId', (f) => f.header.streamId).equals(1)
+            ..has(
+              'errorCode',
+              (f) => f.errorCode,
+            ).equals(ErrorCode.PROTOCOL_ERROR);
+          check(await nextFrame()).isA<PingFrame>();
 
           // RFC 9113 section 6.9.1: overflowing a stream window (> 2^31 - 1)
           // resets only that stream with FLOW_CONTROL_ERROR, leaving stream 5
           // open.
           clientWriter.writeWindowUpdate(0x7fffffff, streamId: 3);
-          expect(
-            await nextFrame(),
-            isA<RstStreamFrame>()
-                .having((f) => f.header.streamId, 'header.streamId', 3)
-                .having(
-                  (f) => f.errorCode,
-                  'errorCode',
-                  ErrorCode.FLOW_CONTROL_ERROR,
-                ),
-          );
+          check(await nextFrame()).isA<RstStreamFrame>()
+            ..has('header.streamId', (f) => f.header.streamId).equals(3)
+            ..has(
+              'errorCode',
+              (f) => f.errorCode,
+            ).equals(ErrorCode.FLOW_CONTROL_ERROR);
 
           // RFC 9113 section 6.9: zero increment on stream 0 is a connection
           // error of type PROTOCOL_ERROR.
@@ -1176,14 +1045,10 @@ void main() {
           clientWriter.writeWindowUpdate(0, streamId: 0);
           await pumpEventQueue();
           unawaited(server.terminate());
-          expect(
-            await frameFuture,
-            isA<GoawayFrame>().having(
-              (f) => f.errorCode,
-              'errorCode',
-              ErrorCode.PROTOCOL_ERROR,
-            ),
-          );
+          check(await frameFuture)
+              .isA<GoawayFrame>()
+              .has('errorCode', (f) => f.errorCode)
+              .equals(ErrorCode.PROTOCOL_ERROR);
           await sub.cancel();
         },
       );
@@ -1198,28 +1063,24 @@ void main() {
       ) async {
         Future serverFun() async {
           // TODO: Do we want to get an error in this case?
-          expect(await server.incomingStreams.toList(), isEmpty);
+          check(await server.incomingStreams.toList()).isEmpty;
           await server.finish();
         }
 
         Future clientFun() async {
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
 
           // Write headers frame to open a new stream
           clientWriter.writeHeadersFrame(1, [], endStream: true);
 
           // Make sure the client gets a [GoawayFrame] frame.
-          expect(
-            await nextFrame(),
-            isA<GoawayFrame>().having(
-              (f) => f.errorCode,
-              'errorCode',
-              ErrorCode.PROTOCOL_ERROR,
-            ),
-          );
+          check(await nextFrame())
+              .isA<GoawayFrame>()
+              .has('errorCode', (f) => f.errorCode)
+              .equals(ErrorCode.PROTOCOL_ERROR);
 
           // Make sure the server ended the connection.
-          expect(await clientReader.moveNext(), false);
+          check(await clientReader.moveNext()).isFalse;
         }
 
         await Future.wait([serverFun(), clientFun()]);
@@ -1237,33 +1098,29 @@ void main() {
         }
 
         Future clientFun() async {
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
 
           // Write data frame to non-existent stream.
           clientWriter.writeDataFrame(3, [1, 2, 3]);
 
           // Make sure the client gets a [RstStreamFrame] frame.
           var frame = await nextFrame();
-          expect(frame is WindowUpdateFrame, true);
-          expect(
-            await nextFrame(),
-            isA<RstStreamFrame>()
-                .having(
-                  (f) => f.errorCode,
-                  'errorCode',
-                  ErrorCode.STREAM_CLOSED,
-                )
-                .having((f) => f.header.streamId, 'header.streamId', 3),
-          );
+          check(frame).isA<WindowUpdateFrame>();
+          check(await nextFrame()).isA<RstStreamFrame>()
+            ..has(
+              'errorCode',
+              (f) => f.errorCode,
+            ).equals(ErrorCode.STREAM_CLOSED)
+            ..has('header.streamId', (f) => f.header.streamId).equals(3);
 
           // Tell the server to finish.
           clientWriter.writeGoawayFrame(3, ErrorCode.NO_ERROR, []);
 
           // Make sure the server ended the connection.
-          expect(await clientReader.moveNext(), false);
+          check(await clientReader.moveNext()).isFalse;
         }
 
         await Future.wait([serverFun(), clientFun()]);
@@ -1281,10 +1138,10 @@ void main() {
         }
 
         Future clientFun() async {
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
 
           clientWriter.writeHeadersFrame(3, [
             Header.ascii('a', 'b'),
@@ -1295,22 +1152,18 @@ void main() {
           clientWriter.writeDataFrame(3, [1, 2, 3]);
 
           // Make sure the client gets a [RstStreamFrame] frame.
-          expect(
-            await nextFrame(),
-            isA<RstStreamFrame>()
-                .having(
-                  (f) => f.errorCode,
-                  'errorCode',
-                  ErrorCode.STREAM_CLOSED,
-                )
-                .having((f) => f.header.streamId, 'header.streamId', 3),
-          );
+          check(await nextFrame()).isA<RstStreamFrame>()
+            ..has(
+              'errorCode',
+              (f) => f.errorCode,
+            ).equals(ErrorCode.STREAM_CLOSED)
+            ..has('header.streamId', (f) => f.header.streamId).equals(3);
 
           // Tell the server to finish.
           clientWriter.writeGoawayFrame(3, ErrorCode.NO_ERROR, []);
 
           // Make sure the server ended the connection.
-          expect(await clientReader.moveNext(), false);
+          check(await clientReader.moveNext()).isFalse;
         }
 
         await Future.wait([serverFun(), clientFun()]);
@@ -1325,28 +1178,28 @@ void main() {
           final encoder = HPackEncoder();
 
           Future<Frame> nextFrame() async {
-            expect(await clientReader.moveNext(), isTrue);
+            check(await clientReader.moveNext()).isTrue;
             return clientReader.current;
           }
 
           Future<void> serverFun() async {
             final it = StreamIterator(server.incomingStreams);
-            expect(await it.moveNext(), isTrue);
+            check(await it.moveNext()).isTrue;
             final stream = it.current;
             final messages = await stream.incomingMessages.toList();
-            expect(messages, hasLength(2));
-            expect(messages[0], isA<HeadersStreamMessage>());
-            expect(messages[1], isA<DataStreamMessage>());
+            check(messages).length.equals(2);
+            check(messages[0]).isA<HeadersStreamMessage>();
+            check(messages[1]).isA<DataStreamMessage>();
             stream.sendHeaders([
               Header.ascii(':status', '200'),
             ], endStream: true);
-            expect(await it.moveNext(), isFalse);
+            check(await it.moveNext()).isFalse;
             await server.finish();
           }
 
           Future<void> clientFun() async {
             streams.writeConnectionPreface();
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
             streams.writeRawFrame(
               type: FrameType.SETTINGS,
               flags: SettingsFrame.FLAG_ACK,
@@ -1359,7 +1212,7 @@ void main() {
               streamId: 0,
               payload: const [],
             );
-            expect(await nextFrame(), isA<SettingsFrame>());
+            check(await nextFrame()).isA<SettingsFrame>();
 
             streams.writeRawFrame(
               type: FrameType.HEADERS,
@@ -1394,9 +1247,9 @@ void main() {
               payload: const [42],
             );
 
-            expect(await nextFrame(), isA<WindowUpdateFrame>());
-            expect(await nextFrame(), isA<WindowUpdateFrame>());
-            expect(await nextFrame(), isA<HeadersFrame>());
+            check(await nextFrame()).isA<WindowUpdateFrame>();
+            check(await nextFrame()).isA<WindowUpdateFrame>();
+            check(await nextFrame()).isA<HeadersFrame>();
 
             streams.writeRawFrame(
               type: FrameType.GOAWAY,
@@ -1404,7 +1257,7 @@ void main() {
               streamId: 0,
               payload: const [0, 0, 0, 1, 0, 0, 0, 0],
             );
-            expect(await clientReader.moveNext(), isFalse);
+            check(await clientReader.moveNext()).isFalse;
           }
 
           await Future.wait([serverFun(), clientFun()]);
@@ -1423,12 +1276,12 @@ void main() {
           final clientReader = streams.clientConnectionFrameReader;
 
           Future<Frame> nextFrame() async {
-            expect(await clientReader.moveNext(), isTrue);
+            check(await clientReader.moveNext()).isTrue;
             return clientReader.current;
           }
 
           streams.writeConnectionPreface();
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
           streams.writeRawFrame(
             type: FrameType.SETTINGS,
             flags: SettingsFrame.FLAG_ACK,
@@ -1441,7 +1294,7 @@ void main() {
             streamId: 0,
             payload: const [],
           );
-          expect(await nextFrame(), isA<SettingsFrame>());
+          check(await nextFrame()).isA<SettingsFrame>();
 
           final payload = switch (frameType) {
             FrameType.SETTINGS => const <int>[],
@@ -1456,16 +1309,12 @@ void main() {
             payload: payload,
           );
 
-          expect(
-            await nextFrame(),
-            isA<GoawayFrame>().having(
-              (f) => f.errorCode,
-              'errorCode',
-              ErrorCode.PROTOCOL_ERROR,
-            ),
-          );
-          expect(await clientReader.moveNext(), isFalse);
-          expect(await incoming, isEmpty);
+          check(await nextFrame())
+              .isA<GoawayFrame>()
+              .has('errorCode', (f) => f.errorCode)
+              .equals(ErrorCode.PROTOCOL_ERROR);
+          check(await clientReader.moveNext()).isFalse;
+          check(await incoming).isEmpty;
         }
       });
     });
@@ -1479,39 +1328,36 @@ void main() {
       ) async {
         Future serverFun() async {
           var it = StreamIterator(server.incomingStreams);
-          expect(await it.moveNext(), true);
+          check(await it.moveNext()).isTrue;
 
           TransportStream stream = it.current;
           stream.terminate();
 
-          expect(await it.moveNext(), false);
+          check(await it.moveNext()).isFalse;
 
           await server.finish();
         }
 
         Future clientFun() async {
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
 
           clientWriter.writeHeadersFrame(1, [
             Header.ascii('a', 'b'),
           ], endStream: false);
 
           // Make sure the client gets a [RstStreamFrame] frame.
-          expect(
-            await nextFrame(),
-            isA<RstStreamFrame>()
-                .having((f) => f.errorCode, 'errorCode', ErrorCode.CANCEL)
-                .having((f) => f.header.streamId, 'header.streamId', 1),
-          );
+          check(await nextFrame()).isA<RstStreamFrame>()
+            ..has('errorCode', (f) => f.errorCode).equals(ErrorCode.CANCEL)
+            ..has('header.streamId', (f) => f.header.streamId).equals(1);
 
           // Tell the server to finish.
           clientWriter.writeGoawayFrame(3, ErrorCode.NO_ERROR, []);
 
           // Make sure the server ended the connection.
-          expect(await clientReader.moveNext(), false);
+          check(await clientReader.moveNext()).isFalse;
         }
 
         await Future.wait([serverFun(), clientFun()]);
@@ -1535,7 +1381,7 @@ void main() {
         );
 
         Future<Frame> nextFrame() async {
-          expect(await clientReader.moveNext(), true);
+          check(await clientReader.moveNext()).isTrue;
           return clientReader.current;
         }
 
@@ -1552,16 +1398,16 @@ void main() {
 
           await clientDone.future;
 
-          expect(incoming.length, 2);
+          check(incoming).length.equals(2);
           await subscription.cancel();
           await server.terminate();
         }
 
         Future clientFun() async {
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
           clientWriter.writeSettingsAckFrame();
           clientWriter.writeSettingsFrame([]);
-          expect(await nextFrame() is SettingsFrame, true);
+          check(await nextFrame()).isA<SettingsFrame>();
 
           clientWriter.writeHeadersFrame(1, [
             Header.ascii('a', 'b'),
@@ -1574,25 +1420,21 @@ void main() {
           ], endStream: false);
 
           var frame = await nextFrame();
-          expect(
-            frame,
-            isA<RstStreamFrame>()
-                .having(
-                  (f) => f.errorCode,
-                  'errorCode',
-                  ErrorCode.REFUSED_STREAM,
-                )
-                .having((f) => f.header.streamId, 'header.streamId', 5),
-          );
+          check(frame).isA<RstStreamFrame>()
+            ..has(
+              'errorCode',
+              (f) => f.errorCode,
+            ).equals(ErrorCode.REFUSED_STREAM)
+            ..has('header.streamId', (f) => f.header.streamId).equals(5);
 
           clientDone.complete();
 
           var hasGoaway = await clientReader.moveNext();
-          expect(hasGoaway, true);
-          expect(clientReader.current is GoawayFrame, true);
+          check(hasGoaway).isTrue;
+          check(clientReader.current).isA<GoawayFrame>();
 
           var closed = await clientReader.moveNext();
-          expect(closed, false);
+          check(closed).isFalse;
         }
 
         await [serverFun(), clientFun()].wait;
@@ -1613,15 +1455,15 @@ Future<List<Frame>> expectTerminatedWhileNotReading(
   Future<Frame> Function() nextFrame,
   void Function() flood,
 ) async {
-  expect(await nextFrame(), isA<SettingsFrame>());
+  check(await nextFrame()).isA<SettingsFrame>();
   clientWriter.writeSettingsAckFrame();
   clientWriter.writeSettingsFrame([]);
-  expect(await nextFrame(), isA<SettingsFrame>());
+  check(await nextFrame()).isA<SettingsFrame>();
 
   // An open stream reports the error the connection is terminated with.
   final streams = StreamIterator(server.incomingStreams);
   clientWriter.writeHeadersFrame(1, [Header.ascii('a', 'b')], endStream: false);
-  expect(await streams.moveNext(), isTrue);
+  check(await streams.moveNext()).isTrue;
   Object? error;
   streams.current.incomingMessages.listen(
     null,
@@ -1632,14 +1474,10 @@ Future<List<Frame>> expectTerminatedWhileNotReading(
   // server's frames cannot be written.
   flood();
   await pumpEventQueue();
-  expect(
-    error,
-    isA<TransportConnectionException>().having(
-      (e) => e.errorCode,
-      'errorCode',
-      ErrorCode.ENHANCE_YOUR_CALM,
-    ),
-  );
+  check(error)
+      .isA<TransportConnectionException>()
+      .has('errorCode', (e) => e.errorCode)
+      .equals(ErrorCode.ENHANCE_YOUR_CALM);
 
   final queued = <Frame>[];
   while (await clientReader.moveNext()) {
@@ -1664,7 +1502,7 @@ void serverTest(
     var clientReader = streams.clientConnectionFrameReader;
 
     Future<Frame> readNext() async {
-      expect(await clientReader.moveNext(), true);
+      check(await clientReader.moveNext()).isTrue;
       return clientReader.current;
     }
 
