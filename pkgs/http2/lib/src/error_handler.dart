@@ -35,7 +35,7 @@ mixin TerminatableMixin {
     if (wasTerminated) {
       return Future.error(TerminatedException());
     }
-    return f();
+    return Future.sync(f);
   }
 }
 
