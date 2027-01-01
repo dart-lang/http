@@ -1,3 +1,8 @@
+## 0.1.2-wip
+
+- Fix `OkHttpWebSocket` sending compressed messages to servers that did not
+  negotiate `permessage-deflate`, which caused them to close the connection.
+
 ## 0.1.1
 
 - Update example to fetch and display scores of package:ok_http from pub.dev.

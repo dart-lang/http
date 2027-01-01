@@ -22,11 +22,16 @@ class WebSocketInterceptor {
                 val request = chain.request()
                 val response = chain.proceed(request)
 
-                response.newBuilder()
-                    // Removing this header to ensure that OkHttp does not fail due to unexpected values.
-                    .removeHeader("sec-websocket-extensions")
-                    // Adding the header to ensure successful parsing of the response.
-                    .addHeader("sec-websocket-extensions", "permessage-deflate").build()
+                val compressionNegotiated = response.headers("sec-websocket-extensions")
+                    .any { it.contains("permessage-deflate", ignoreCase = true) }
+
+                // Removing this header to ensure that OkHttp does not fail due to unexpected values.
+                val builder = response.newBuilder().removeHeader("sec-websocket-extensions")
+                if (compressionNegotiated) {
+                    // Adding the header makes OkHttp compress the messages that it sends.
+                    builder.addHeader("sec-websocket-extensions", "permessage-deflate")
+                }
+                builder.build()
             })
         }
     }
