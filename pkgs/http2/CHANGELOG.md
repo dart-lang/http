@@ -1,4 +1,4 @@
-## 3.2.2-wip
+## 3.2.2
 
 - Propagate connection-level send-window and socket backpressure to outgoing
   stream producers (CVE-2019-9517), count unread `WINDOW_UPDATE` replies
