@@ -1,3 +1,8 @@
+## 1.7.1-wip
+
+* Fix a bug in `RetryClient` where aborting a request during the delay before a
+  retry had no effect until the delay ended, and `onRetry` was still called.
+
 ## 1.7.0
 
 * Add `retryDelay` callback to `RetryClient` to allow response-aware retry
