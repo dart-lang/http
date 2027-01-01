@@ -106,6 +106,9 @@ class CupertinoClient extends BaseClient {
   )?
   _onMetrics;
 
+  final void Function(BaseRequest request, MutableURLRequest urlRequest)?
+  _onRequest;
+
   CupertinoClient._(
     this._urlSession, {
     OnChallenge? onChallenge,
@@ -115,8 +118,10 @@ class CupertinoClient extends BaseClient {
       URLSessionTaskMetrics metrics,
     )?
     onMetrics,
+    void Function(BaseRequest request, MutableURLRequest urlRequest)? onRequest,
   }) : _onChallenge = onChallenge,
-       _onMetrics = onMetrics;
+       _onMetrics = onMetrics,
+       _onRequest = onRequest;
 
   String? _findReasonPhrase(int statusCode) {
     switch (statusCode) {
@@ -284,6 +289,25 @@ class CupertinoClient extends BaseClient {
   ///   },
   /// );
   /// ```
+  ///
+  /// If [onRequest] is set then it will be called once per request, with the
+  /// `request` passed to [send] and the `urlRequest` that is about to be
+  /// started, before the request's headers and body are applied. It can set
+  /// properties that exist only on a per-request basis in `NSURLSession`, such
+  /// as [MutableURLRequest.assumesHTTP3Capable]:
+  ///
+  /// ```dart
+  /// final client = CupertinoClient.fromSessionConfiguration(
+  ///   URLSessionConfiguration.ephemeralSessionConfiguration(),
+  ///   onRequest: (request, urlRequest) {
+  ///     urlRequest.assumesHTTP3Capable = true;
+  ///   },
+  /// );
+  /// ```
+  ///
+  /// [onRequest] is not called for the requests that `NSURLSession` creates
+  /// to follow a redirect. If [onRequest] throws, the request fails with that
+  /// error.
   factory CupertinoClient.fromSessionConfiguration(
     URLSessionConfiguration config, {
     OnChallenge? onChallenge,
@@ -293,12 +317,14 @@ class CupertinoClient extends BaseClient {
       URLSessionTaskMetrics metrics,
     )?
     onMetrics,
+    void Function(BaseRequest request, MutableURLRequest urlRequest)? onRequest,
   }) {
     final session = URLSession.sessionWithConfiguration(config);
     return CupertinoClient._(
       session,
       onChallenge: onChallenge,
       onMetrics: onMetrics,
+      onRequest: onRequest,
     );
   }
 
@@ -424,6 +450,8 @@ class CupertinoClient extends BaseClient {
     final (nsStream, task, dataController) = autoReleasePool(() {
       final urlRequest = MutableURLRequest.fromUrl(requestUrl)
         ..httpMethod = request.method;
+
+      _onRequest?.call(request, urlRequest);
 
       if (request.contentLength != null) {
         profile?.requestData.headersListValues = {

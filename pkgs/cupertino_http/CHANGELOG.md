@@ -1,3 +1,10 @@
+## 3.4.0-wip
+
+* Add `onRequest` to `CupertinoClient.fromSessionConfiguration`. It is called
+  once per request with the `MutableURLRequest` before the request starts, so
+  per-request properties such as `MutableURLRequest.assumesHTTP3Capable` can be
+  set.
+
 ## 3.3.0
 
 * Add `URLRequest.mutableCopy`.
