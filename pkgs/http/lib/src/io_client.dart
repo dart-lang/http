@@ -109,9 +109,54 @@ class IOClient extends BaseClient {
     }
 
     var stream = request.finalize();
+    final requestUrl = request.url;
 
     try {
-      var ioRequest = (await _inner!.openUrl(request.method, request.url))
+      _AbortHandler? abortHandler;
+      final HttpClientRequest ioRequest;
+      if (request case Abortable(:final abortTrigger?)) {
+        final handler = _AbortHandler();
+        abortHandler = handler;
+        unawaited(abortTrigger.whenComplete(handler.abort));
+
+        // Let an already-completed trigger invoke `abort` before opening a
+        // connection.
+        await Future<void>.value();
+        if (handler.isAborted) {
+          unawaited(stream.listen(null, onError: (_, __) {}).cancel());
+          throw RequestAbortedException(requestUrl);
+        }
+
+        // `openUrl` cannot be cancelled, so race it against the abort trigger
+        // and abort the request if it opens after the trigger completes.
+        final openCompleter = Completer<HttpClientRequest>();
+        handler.setHandler(() {
+          if (!openCompleter.isCompleted) {
+            unawaited(stream.listen(null, onError: (_, __) {}).cancel());
+            openCompleter.completeError(RequestAbortedException(requestUrl));
+          }
+        });
+        unawaited(Future<HttpClientRequest>.sync(
+            () => _inner!.openUrl(request.method, requestUrl)).then((request) {
+          if (handler.isAborted || openCompleter.isCompleted) {
+            request.abort(RequestAbortedException(requestUrl));
+          } else {
+            openCompleter.complete(request);
+          }
+        }, onError: (Object error, StackTrace stackTrace) {
+          if (!openCompleter.isCompleted) {
+            handler.clear();
+            openCompleter.completeError(error, stackTrace);
+          }
+        }));
+        ioRequest = await openCompleter.future;
+        handler.setHandler(() {
+          ioRequest.abort(RequestAbortedException(requestUrl));
+        });
+      } else {
+        ioRequest = await _inner!.openUrl(request.method, requestUrl);
+      }
+      ioRequest
         ..followRedirects = request.followRedirects
         ..maxRedirects = request.maxRedirects
         ..persistentConnection = request.persistentConnection;
@@ -144,16 +189,6 @@ class IOClient extends BaseClient {
       //      - Streaming: inject the aborted error into the wrapper and cancel
       //        the active subscription, which destroys the connection.
       //      - Already fully read: nothing to release, so it's a no-op.
-
-      final requestUrl = request.url;
-      _AbortHandler? abortHandler;
-      if (request case Abortable(:final abortTrigger?)) {
-        abortHandler = _AbortHandler()
-          ..setHandler(() {
-            ioRequest.abort(RequestAbortedException(requestUrl));
-          });
-        unawaited(abortTrigger.whenComplete(abortHandler.abort));
-      }
 
       final HttpClientResponse response;
       try {
