@@ -220,9 +220,16 @@ class HPackDecoder {
 //    - without huffman encoding
 //    - without using the dynamic table
 class HPackEncoder {
+  int _maxSendingHeaderTableSize = 4096;
+  int? _pendingMinTableSizeUpdate;
+
   void updateMaxSendingHeaderTableSize(int newMaximumSize) {
-    // TODO: Once we start encoding via dynamic table we need to let the other
-    // side know the maximum table size we're using.
+    if (newMaximumSize == _maxSendingHeaderTableSize) return;
+    _maxSendingHeaderTableSize = newMaximumSize;
+    final pending = _pendingMinTableSizeUpdate;
+    if (pending == null || newMaximumSize < pending) {
+      _pendingMinTableSizeUpdate = newMaximumSize;
+    }
   }
 
   List<int> encode(List<Header> headers) {
@@ -263,6 +270,19 @@ class HPackEncoder {
       bytesBuilder.addByte(0);
       writeStringLiteral(header.name);
       writeStringLiteral(header.value);
+    }
+
+    // RFC 7541 section 4.2 requires signaling the smallest table size set
+    // since the previous header block, then the final size if different.
+    final pendingMinSize = _pendingMinTableSizeUpdate;
+    if (pendingMinSize != null) {
+      _pendingMinTableSizeUpdate = null;
+      currentByte = 0x20;
+      writeInteger(5, pendingMinSize);
+      if (_maxSendingHeaderTableSize != pendingMinSize) {
+        currentByte = 0x20;
+        writeInteger(5, _maxSendingHeaderTableSize);
+      }
     }
 
     for (var header in headers) {

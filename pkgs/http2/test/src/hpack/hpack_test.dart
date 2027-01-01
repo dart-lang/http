@@ -874,6 +874,105 @@ void main() {
           0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84, 0x84,
         ]);
       });
+
+      test('table size update is sent once before next header block', () {
+        var context = HPackContext();
+        var headers = [Header.ascii('key', 'value')];
+        context.encoder.updateMaxSendingHeaderTableSize(0);
+        context.decoder.updateMaxReceivingHeaderTableSize(0);
+
+        var firstRequest = context.encoder.encode(headers);
+        expect(firstRequest, [
+          0x20,
+          0x00,
+          0x03,
+          0x6b,
+          0x65,
+          0x79,
+          0x05,
+          0x76,
+          0x61,
+          0x6c,
+          0x75,
+          0x65,
+        ]);
+        expect(
+          context.decoder.decode(firstRequest).single,
+          equalsHeader(headers.single),
+        );
+
+        var secondRequest = context.encoder.encode(headers);
+        expect(secondRequest, [
+          0x00,
+          0x03,
+          0x6b,
+          0x65,
+          0x79,
+          0x05,
+          0x76,
+          0x61,
+          0x6c,
+          0x75,
+          0x65,
+        ]);
+        expect(
+          context.decoder.decode(secondRequest).single,
+          equalsHeader(headers.single),
+        );
+      });
+
+      test('multiple table size updates signal smallest then final size', () {
+        var context = HPackContext();
+        var headers = [Header.ascii('key', 'value')];
+
+        context.encoder.updateMaxSendingHeaderTableSize(256);
+        context.encoder.updateMaxSendingHeaderTableSize(0);
+        context.encoder.updateMaxSendingHeaderTableSize(128);
+
+        var encoded = context.encoder.encode(headers);
+        expect(encoded, [
+          ...TestHelper.setDynamicTableSize(0),
+          ...TestHelper.setDynamicTableSize(128),
+          0x00,
+          0x03,
+          0x6b,
+          0x65,
+          0x79,
+          0x05,
+          0x76,
+          0x61,
+          0x6c,
+          0x75,
+          0x65,
+        ]);
+        expect(
+          context.decoder.decode(encoded).single,
+          equalsHeader(headers.single),
+        );
+      });
+
+      test('table size update evicts entries from decoder table', () {
+        const charA = 0x61;
+        const charB = 0x62;
+        var context = HPackContext();
+        context.decoder.decode(
+          TestHelper.insertIntoDynamicTable(40, charA, charB),
+        );
+        expect(
+          context.decoder.decode(TestHelper.dynamicTableLookup(0)),
+          hasLength(1),
+        );
+
+        context.encoder.updateMaxSendingHeaderTableSize(0);
+        context.decoder.decode(
+          context.encoder.encode([Header.ascii('key', 'value')]),
+        );
+
+        expect(
+          () => context.decoder.decode(TestHelper.dynamicTableLookup(0)),
+          throwsA(isHPackDecodingException),
+        );
+      });
     });
   });
 }
