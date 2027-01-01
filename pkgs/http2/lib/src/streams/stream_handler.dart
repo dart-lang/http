@@ -451,6 +451,7 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
       streamId,
       windowOutHandler,
       outgoingQueue,
+      connectionBufferIndicator: outgoingQueue.dataBufferIndicator,
     );
 
     incomingQueue.insertNewStreamMessageQueue(streamId, streamQueueIn);
@@ -574,6 +575,12 @@ class StreamHandler extends Object with TerminatableMixin, ClosableMixin {
       // 9113 sections 5.1 and 6.4). The stream state cannot tell the two
       // apart - it advanced when the HEADERS were queued, not written - so all
       // queued HEADERS of the stream are treated alike.
+      //
+      // The stream's own queue is terminated first: dropping its DATA can
+      // unblock the connection for DATA again, which lets the stream queues
+      // move their next message to the connection queue right away - and the
+      // next DATA of this stream would then follow its RST_STREAM.
+      stream.outgoingQueue.terminate();
       if (outgoingQueue.cancelStreamMessages(stream.id)) {
         outgoingQueue.enqueueMessage(
           ResetStreamMessage(stream.id, ErrorCode.CANCEL),

@@ -233,6 +233,71 @@ void main() {
           concurrentStreamLimit: 2,
         ),
       );
+
+      clientTest('terminates a peer that does not read its replies when the '
+          'application resumes a stream, without an uncaught error', (
+        ClientTransportConnection client,
+        FrameWriter serverWriter,
+        StreamIterator<Frame> serverReader,
+        Future<Frame> Function() nextFrame,
+      ) async {
+        serverWriter.writeSettingsFrame([]);
+        expect(await nextFrame(), isA<SettingsFrame>());
+        serverWriter.writeSettingsAckFrame();
+        expect(await nextFrame(), isA<SettingsFrame>());
+
+        final stream = client.makeRequest([
+          Header.ascii('a', 'b'),
+        ], endStream: false);
+        expect(await nextFrame(), isA<HeadersFrame>());
+
+        final messages = <StreamMessage>[];
+        final subscription = stream.incomingMessages.listen(messages.add);
+        await pumpEventQueue();
+        subscription.pause();
+        await pumpEventQueue();
+
+        // The server does not call `nextFrame()` from here on. It sends a
+        // complete response followed by a RST_STREAM(NO_ERROR), which hands
+        // the response to the paused stream, and fills the queue of replies
+        // with its PINGs. The first reply in the queue is the WINDOW_UPDATE
+        // for the connection window.
+        serverWriter.writeHeadersFrame(1, [
+          Header.ascii('x', 'y'),
+        ], endStream: false);
+        serverWriter.writeDataFrame(1, const [1, 2, 3], endStream: true);
+        serverWriter.writeRstStreamFrame(1, ErrorCode.NO_ERROR);
+        for (var i = 0; i < FrameWriter.maxQueuedReplyFrames - 1; i++) {
+          serverWriter.writePingFrame(i);
+        }
+        await pumpEventQueue();
+        expect(messages, isEmpty);
+        expect(client.isOpen, isTrue);
+
+        // Resuming delivers the response. The WINDOW_UPDATE for the stream
+        // window is due then, and there is no room for it any more.
+        subscription.resume();
+        await pumpEventQueue();
+        expect(messages, [
+          isA<HeadersStreamMessage>(),
+          isA<DataStreamMessage>().having((m) => m.bytes, 'bytes', [1, 2, 3]),
+        ]);
+        expect(client.isOpen, isFalse);
+
+        final queued = <Frame>[];
+        while (await serverReader.moveNext()) {
+          queued.add(serverReader.current);
+        }
+        expect(
+          queued.whereType<PingFrame>(),
+          hasLength(FrameWriter.maxQueuedReplyFrames - 1),
+        );
+        expect(
+          queued.whereType<WindowUpdateFrame>().map((f) => f.header.streamId),
+          [0],
+        );
+        expect(queued, hasLength(FrameWriter.maxQueuedReplyFrames));
+      });
     });
 
     group('connection-operational', () {
