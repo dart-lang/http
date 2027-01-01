@@ -17,6 +17,13 @@ void main() {
       expect(parsed, date);
     });
 
+    test('pads years to four digits', () {
+      final date = DateTime.utc(1);
+      final formatted = formatHttpDate(date);
+      expect(formatted, 'Mon, 01 Jan 0001 00:00:00 GMT');
+      expect(parseHttpDate(formatted), date);
+    });
+
     test('end of year', () {
       final date = DateTime.utc(1999, 12, 31, 23, 59, 59);
       final formatted = formatHttpDate(date);
