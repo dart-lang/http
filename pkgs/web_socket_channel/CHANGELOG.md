@@ -3,6 +3,8 @@
 - Remove obsolete documentation for `WebSocketChannel.new`.
 - Fix broken links in README.
 - Replace `dart:html` with `package:web` in dartdoc.
+- Close a connection that opens after the `connectTimeout` of
+  `IOWebSocketChannel.connect`.
 
 ## 3.0.3
 

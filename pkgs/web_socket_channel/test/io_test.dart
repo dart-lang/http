@@ -201,6 +201,25 @@ void main() {
     await channel.sink.close(3678, 'raisin');
   });
 
+  test('.closes a connection that opens after the timeout', () async {
+    server = await HttpServer.bind('localhost', 0);
+    addTearDown(server.close);
+    final request = server.first;
+
+    final channel = IOWebSocketChannel.connect(
+      'ws://localhost:${server.port}',
+      connectTimeout: const Duration(milliseconds: 100),
+    );
+    expect(channel.stream.drain<void>(), throwsA(anything));
+    await expectLater(channel.ready, throwsA(isA<TimeoutException>()));
+
+    // The server completes the handshake after the client has given up. Its
+    // stream ends only if the client closes the connection.
+    final webSocket = await WebSocketTransformer.upgrade(await request);
+    addTearDown(webSocket.close);
+    await expectLater(webSocket, emitsDone);
+  }, timeout: const Timeout(Duration(seconds: 10)));
+
   test('.respects timeout parameter when trying to connect', () async {
     server = await HttpServer.bind('localhost', 0);
     addTearDown(server.close);

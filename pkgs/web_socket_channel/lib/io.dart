@@ -49,7 +49,13 @@ class IOWebSocketChannel extends AdapterWebSocketChannel {
     ).then((webSocket) => webSocket..pingInterval = pingInterval);
 
     if (connectTimeout != null) {
-      webSocketFuture = webSocketFuture.timeout(connectTimeout);
+      final connecting = webSocketFuture;
+      webSocketFuture = connecting.timeout(connectTimeout, onTimeout: () {
+        // The connection attempt continues after the timeout. Nothing can use
+        // its WebSocket anymore, so close it as soon as it opens.
+        connecting.then((webSocket) => webSocket.close()).ignore();
+        throw TimeoutException('Future not completed', connectTimeout);
+      });
     }
 
     return IOWebSocketChannel(webSocketFuture);
