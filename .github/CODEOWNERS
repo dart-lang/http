@@ -1,0 +1,17 @@
+# Below are suggested reviewers for PRs to packages in this repository.
+#
+# These are suggestions; it is fine to have your changes reviewed by someone
+# else.
+
+*                           @dart-lang/dart-ecosystem-team
+
+pkgs/cronet_http            @brianquinlan @dart-lang/interop-team
+pkgs/cupertino_http         @brianquinlan @dart-lang/interop-team
+pkgs/http                   @brianquinlan @natebosch
+pkgs/http2                  @mosuem
+pkgs/http_multi_server      @dart-lang/dart-ecosystem-team
+pkgs/http_parser            @dart-lang/dart-ecosystem-team
+pkgs/http_profile           @brianquinlan @dart-lang/dart-native-runtime-team
+pkgs/ok_http                @brianquinlan @dart-lang/interop-team
+pkgs/web_socket             @brianquinlan
+pkgs/web_socket_channel     @brianquinlan
