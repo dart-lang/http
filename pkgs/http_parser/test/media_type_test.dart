@@ -67,6 +67,11 @@ void main() {
           type.parameters, equals({'foo': 'bar space', 'baz': r'bang\escape'}));
     });
 
+    test('allows a tab in a quoted parameter', () {
+      final type = MediaType.parse('text/plain; foo="a\tb"');
+      expect(type.parameters, equals({'foo': 'a\tb'}));
+    });
+
     test('lower-cases type and subtype', () {
       final type = MediaType.parse('TeXt/pLaIn');
       expect(type.type, equals('text'));
