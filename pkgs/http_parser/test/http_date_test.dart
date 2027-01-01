@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:http_parser/http_parser.dart';
+import 'package:http_parser/src/http_date.dart' show parseHttpDateAt;
 import 'package:test/test.dart';
 
 void main() {
@@ -160,6 +161,48 @@ void main() {
           parseHttpDate('Sunday, 21-Jun-26 07:28:00 GMT'),
           DateTime.utc(2026, DateTime.june, 21, 7, 28),
         );
+      });
+
+      group('50-year cutoff', () {
+        final now = DateTime.utc(2026, 12, 24, 19, 20);
+
+        test('accepts a date exactly 50 years from now', () {
+          expect(
+            parseHttpDateAt('Thursday, 24-Dec-76 19:20:00 GMT', now),
+            DateTime.utc(2076, 12, 24, 19, 20),
+          );
+        });
+
+        test('accepts a date one second before the cutoff', () {
+          expect(
+            parseHttpDateAt('Thursday, 24-Dec-76 19:19:59 GMT', now),
+            DateTime.utc(2076, 12, 24, 19, 19, 59),
+          );
+        });
+
+        test('rolls back a date one second after the cutoff', () {
+          expect(
+            parseHttpDateAt('Friday, 24-Dec-76 19:20:01 GMT', now),
+            DateTime.utc(1976, 12, 24, 19, 20, 1),
+          );
+        });
+
+        test('rolls back a date on a later day in the cutoff year', () {
+          expect(
+            parseHttpDateAt('Saturday, 25-Dec-76 00:00:00 GMT', now),
+            DateTime.utc(1976, 12, 25),
+          );
+        });
+
+        test('handles a cutoff in the next century', () {
+          expect(
+            parseHttpDateAt(
+              'Friday, 01-Jan-00 00:00:00 GMT',
+              DateTime.utc(2080),
+            ),
+            DateTime.utc(2100),
+          );
+        });
       });
 
       test('whitespace is required', () {
