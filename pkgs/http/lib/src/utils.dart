@@ -65,7 +65,7 @@ bool isPlainAscii(String string) => _asciiOnly.hasMatch(string);
 Uint8List toUint8List(List<int> input) {
   if (input is Uint8List) return input;
   if (input case TypedData data) {
-    return Uint8List.view(data.buffer);
+    return Uint8List.sublistView(data);
   }
   return Uint8List.fromList(input);
 }
